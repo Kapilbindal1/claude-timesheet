@@ -1,0 +1,26 @@
+{
+  "name": "timesheet",
+  "displayName": "Timesheet",
+  "version": "0.1.0",
+  "description": "Tracks time per project and feature, then lets you review and submit it to Google Sheets",
+  "icon": "./assets/icon.png",
+  "author": {
+    "name": "Kapil Bindal (Innow8Apps)"
+  },
+  "homepage": "https://kapilbindal1.github.io/claude-timesheet/",
+  "repository": "https://github.com/Kapilbindal1/claude-timesheet",
+  "license": "MIT",
+  "keywords": [
+    "timesheet",
+    "time-tracking",
+    "google-sheets"
+  ],
+  "network": {
+    "hosts": [
+      "accounts.google.com",
+      "oauth2.googleapis.com",
+      "www.googleapis.com",
+      "sheets.googleapis.com"
+    ]
+  }
+}

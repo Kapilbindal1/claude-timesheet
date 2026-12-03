@@ -1,0 +1,29 @@
+<p align="center"><img src="plugins/timesheet/assets/icon.png" alt="Timesheet icon" width="96"></p>
+
+# Timesheet for Claude Code
+
+A Claude Code plugin that tracks the time you spend working with Claude, per project and per feature, and writes it to a timesheet in your own Google Drive after you review it.
+
+```
+/plugin marketplace add Kapilbindal1/claude-timesheet
+/plugin install timesheet@claude-timesheet
+/timesheet:start
+```
+
+- [Full documentation](plugins/timesheet/README.md)
+- [Website](https://kapilbindal1.github.io/claude-timesheet/)
+- [Privacy policy](https://kapilbindal1.github.io/claude-timesheet/privacy/)
+
+## Repository layout
+
+| Path | Contents |
+| --- | --- |
+| `.claude-plugin/marketplace.json` | Marketplace that lists the plugin |
+| `plugins/timesheet/` | The plugin |
+| `site/` | Website and privacy policy (GitHub Pages) |
+| `test/` | Tests: `npm test` (Node 18+) |
+| `tools/` | Developer scripts |
+
+## License
+
+MIT, by Innow8Apps.

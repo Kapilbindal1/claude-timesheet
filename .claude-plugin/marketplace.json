@@ -1,0 +1,15 @@
+{
+  "name": "claude-timesheet",
+  "description": "Passive time tracking for Claude Code, submitted to your own Google Sheet",
+  "owner": {
+    "name": "Kapil Bindal (Innow8Apps)",
+    "email": "kbindal@innow8apps.com"
+  },
+  "plugins": [
+    {
+      "name": "timesheet",
+      "source": "./plugins/timesheet",
+      "description": "Tracks time per project and feature, then lets you review and submit it to Google Sheets"
+    }
+  ]
+}

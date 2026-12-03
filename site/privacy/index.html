@@ -1,0 +1,78 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Privacy policy · Timesheet for Claude Code</title>
+<link rel="icon" href="../icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="../style.css">
+</head>
+<body>
+<header>
+  <a class="brand" href="../"><img src="../icon.svg" alt=""><span>Timesheet</span></a>
+  <nav><a href="../">Home</a><a href="https://github.com/Kapilbindal1/claude-timesheet">GitHub</a></nav>
+</header>
+<main>
+  <h1>Privacy policy</h1>
+  <p class="muted">Effective 3 December 2026</p>
+
+  <p>This policy covers Timesheet for Claude Code ("Timesheet"), a free, open-source plugin for Claude Code made by Innow8Apps ("we"). It explains what Timesheet collects, where that data goes and what control you have.</p>
+
+  <div class="card">
+    <b>In short:</b> Timesheet runs entirely on your computer. We do not run a server, and we never receive your data. Your activity log stays on your computer; your timesheets are written to your own Google Drive, and only when you confirm a submit. There are no analytics, ads or tracking.
+  </div>
+
+  <h2>1. Data stored on your computer</h2>
+  <p>While tracking is on, Timesheet keeps these in the plugin's data folder, readable only by your user account:</p>
+  <ul>
+    <li><b>Activity logs:</b> timestamps of your Claude Code activity, session and project identifiers (the git remote, repository root or folder name), and the first 2,000 characters of each prompt, used only to name the work.</li>
+    <li><b>Settings:</b> project names, ignored projects, usual days off, holiday or leave notes, and which entries have been submitted.</li>
+    <li><b>Google sign-in:</b> your Google refresh token, kept in the macOS Keychain, the Linux keyring or Windows DPAPI encryption, or a file only your user can read if none is available. Also your Google account name and email address, so Timesheet can show which account is connected and name your timesheet folder.</li>
+  </ul>
+  <p>Activity logs are deleted automatically after 30 days once all the work in them has been submitted. Unsubmitted work is never deleted automatically.</p>
+
+  <h2>2. Data processed by Claude</h2>
+  <p>When you run <code>/timesheet:submit</code>, Claude Code reads your stored prompts to group your work into features and write short titles and descriptions. Secrets such as API keys, tokens, passwords, private keys and credentials in URLs are removed first. This happens inside your own Claude Code session, under your agreement with Anthropic. Timesheet does not send it to any other service.</p>
+
+  <h2>3. Google user data</h2>
+  <h3>What Timesheet accesses</h3>
+  <p>Timesheet asks for one Google permission: <code>https://www.googleapis.com/auth/drive.file</code>. This lets it create files in your Google Drive and see or edit only the files it created. It cannot see any other file in your Drive. Through this permission it also reads your Google account's display name and email address.</p>
+  <h3>How it is used</h3>
+  <ul>
+    <li>To create a "Timesheets" folder and one Google Sheets file per month in your Drive.</li>
+    <li>To write the entries you confirmed: project names, dates, feature titles, short descriptions, times, and holiday or leave notes. Prompts and code are never sent to Google.</li>
+    <li>To find those files again on later submits, including from your other computers.</li>
+    <li>To show which Google account is connected.</li>
+  </ul>
+  <h3>Storage and sharing</h3>
+  <p>Google user data is used only on your computer and in your own Google Drive. It never reaches us or anyone else. We do not sell it, use it for advertising, use it to train AI models, or let anyone read it. Your timesheet files belong to you, and you choose who to share them with in Google Drive.</p>
+  <p>Timesheet's use and transfer of information received from Google APIs follows the <a href="https://developers.google.com/terms/api-services-user-data-policy">Google API Services User Data Policy</a>, including the Limited Use requirements.</p>
+  <h3>Sign-in</h3>
+  <p>Sign-in uses Google's standard flow for desktop apps. Your browser opens Google, then returns to a page served by Timesheet on your own computer (<code>127.0.0.1</code>) to finish. No server of ours is involved.</p>
+
+  <h2>4. What we collect</h2>
+  <p>Nothing. Timesheet has no analytics, crash reporting or telemetry, and we have no server that receives data from it. The only network requests it makes go to Google: <code>accounts.google.com</code>, <code>oauth2.googleapis.com</code>, <code>www.googleapis.com</code> and <code>sheets.googleapis.com</code>.</p>
+  <p>This website is hosted on GitHub Pages. GitHub may log visits as described in the <a href="https://docs.github.com/en/site-policy/privacy-policies/github-general-privacy-statement">GitHub Privacy Statement</a>. We add no cookies or trackers.</p>
+
+  <h2>5. Your choices and deleting your data</h2>
+  <ul>
+    <li><b>Stop tracking:</b> <code>/timesheet:stop</code>, or <code>/timesheet:ignore</code> for one project.</li>
+    <li><b>Disconnect Google:</b> <code>/timesheet:logout</code> removes the sign-in from your computer. You can also revoke access at <a href="https://myaccount.google.com/permissions">myaccount.google.com/permissions</a>.</li>
+    <li><b>Delete local data:</b> run <code>/timesheet:logout</code>, then uninstall with <code>/plugin uninstall timesheet@claude-timesheet</code>, which removes the plugin's data folder.</li>
+    <li><b>Delete timesheets:</b> delete the files in your Google Drive like any other file.</li>
+  </ul>
+
+  <h2>6. Children</h2>
+  <p>Timesheet is a work tool for developers and is not meant for children under 13.</p>
+
+  <h2>7. Changes</h2>
+  <p>If this policy changes, we will update this page and its effective date. The history of changes is public in the <a href="https://github.com/Kapilbindal1/claude-timesheet">source repository</a>.</p>
+
+  <h2>8. Contact</h2>
+  <p>Innow8Apps<br>Email: <a href="mailto:kbindal@innow8apps.com">kbindal@innow8apps.com</a></p>
+</main>
+<footer>
+  <a href="../">Timesheet for Claude Code</a> · <a href="https://github.com/Kapilbindal1/claude-timesheet">Source code</a> · MIT licence
+</footer>
+</body>
+</html>

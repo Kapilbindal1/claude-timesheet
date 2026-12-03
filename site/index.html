@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Timesheet for Claude Code</title>
+<meta name="description" content="Timesheet tracks the time you spend working with Claude Code, per project and feature, and writes it to a timesheet in your own Google Drive.">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header>
+  <a class="brand" href="./"><img src="icon.svg" alt=""><span>Timesheet</span></a>
+  <nav><a href="privacy/">Privacy</a><a href="https://github.com/Kapilbindal1/claude-timesheet">GitHub</a></nav>
+</header>
+<main>
+  <section class="hero">
+    <img src="icon.svg" alt="Timesheet icon">
+    <h1>Timesheet for Claude Code</h1>
+    <p class="lead">Tracks the time you spend working with Claude Code, per project and per feature, without timers. Review it in the chat, then send it to a timesheet in your own Google Drive.</p>
+  </section>
+
+  <h2>Install</h2>
+  <p>In Claude Code, run:</p>
+<pre><code>/plugin marketplace add Kapilbindal1/claude-timesheet
+/plugin install timesheet@claude-timesheet
+/timesheet:start</code></pre>
+  <p class="muted">Needs Node.js 18 or later. Works on macOS, Linux and Windows.</p>
+
+  <h2>How it works</h2>
+  <ul class="steps">
+    <li><b>1. Tracking</b>Every Claude Code session on your computer is tracked, in any project you haven't ignored. The status line shows when it's on.</li>
+    <li><b>2. Work blocks</b>Time counts from each prompt until Claude finishes. Gaps longer than 10 minutes are not counted.</li>
+    <li><b>3. Review</b><code>/timesheet:submit</code> groups your work into features with a title, short description and time. Correct anything in plain words.</li>
+    <li><b>4. Submit</b>Confirmed rows go to Google Sheets: one file per month, with a Summary tab and a tab per project.</li>
+  </ul>
+  <p>Nothing is sent anywhere until you confirm a submit.</p>
+
+  <h2>Commands</h2>
+  <div class="card">
+    <table>
+      <tr><td><code>/timesheet:start</code></td><td>Turn tracking on for every session on this computer</td></tr>
+      <tr><td><code>/timesheet:stop</code></td><td>Submit pending work, then turn tracking off</td></tr>
+      <tr><td><code>/timesheet:status</code></td><td>Today's time per project and what is still pending</td></tr>
+      <tr><td><code>/timesheet:submit</code></td><td>Review tracked work and submit it to Google Sheets</td></tr>
+      <tr><td><code>/timesheet:ignore</code></td><td>Stop tracking the current project</td></tr>
+      <tr><td><code>/timesheet:unignore</code></td><td>Track the current project again</td></tr>
+      <tr><td><code>/timesheet:login</code></td><td>Connect your Google account</td></tr>
+      <tr><td><code>/timesheet:logout</code></td><td>Disconnect your Google account on this computer</td></tr>
+    </table>
+  </div>
+
+  <h2>Your data</h2>
+  <p>There is no Timesheet server, no analytics and no telemetry. Your activity stays on your computer, and your timesheets live in your own Google Drive. Timesheet uses the <code>drive.file</code> permission, so it can only see the files it created. Read the full <a href="privacy/">privacy policy</a>.</p>
+</main>
+<footer>
+  Made by Innow8Apps · <a href="privacy/">Privacy policy</a> · <a href="https://github.com/Kapilbindal1/claude-timesheet">Source code</a> · MIT licence · <a href="mailto:kbindal@innow8apps.com">kbindal@innow8apps.com</a><br>
+  Timesheet is an independent plugin and is not made or endorsed by Anthropic or Google.
+</footer>
+</body>
+</html>

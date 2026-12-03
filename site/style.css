@@ -1,0 +1,30 @@
+:root{color-scheme:light dark;--bg:#F0FDFA;--card:#fff;--text:#134E4A;--muted:#4B6B68;--line:#CCFBF1;--accent:#0F766E;--code:#E6FFFA}
+@media (prefers-color-scheme:dark){:root{--bg:#0B1F1D;--card:#112B28;--text:#E6FFFA;--muted:#9CC9C2;--line:#1D3F3B;--accent:#5EEAD4;--code:#0B1F1D}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--text);font:16px/1.6 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+a{color:var(--accent)}
+header,main,footer{max-width:760px;margin:0 auto;padding:0 24px}
+header{display:flex;align-items:center;justify-content:space-between;padding-top:28px;padding-bottom:28px}
+.brand{display:flex;align-items:center;gap:10px;font-weight:600;color:var(--text);text-decoration:none}
+.brand img{width:32px;height:32px}
+nav a{margin-left:20px;font-size:15px;color:var(--muted);text-decoration:none}
+nav a:hover{color:var(--accent)}
+.hero{text-align:center;padding:40px 0 24px}
+.hero img{width:96px;height:96px}
+h1{font-size:34px;line-height:1.2;margin:20px 0 12px}
+.lead{font-size:19px;color:var(--muted);margin:0 auto;max-width:560px}
+h2{font-size:22px;margin:44px 0 12px}
+h3{font-size:17px;margin:24px 0 6px}
+p,li{color:var(--text)}
+.muted{color:var(--muted)}
+.card{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:24px 28px;margin:20px 0}
+pre{background:var(--code);border:1px solid var(--line);border-radius:10px;padding:14px 16px;overflow-x:auto;font-size:14px}
+code{font:14px ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}
+.steps{display:grid;grid-template-columns:repeat(2,1fr);gap:16px;padding:0;list-style:none}
+.steps li{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:18px 20px}
+.steps b{display:block;margin-bottom:4px}
+table{width:100%;border-collapse:collapse;font-size:15px}
+td{padding:8px 0;border-bottom:1px solid var(--line);vertical-align:top}
+td:first-child{white-space:nowrap;padding-right:20px}
+footer{padding-top:32px;padding-bottom:48px;font-size:14px;color:var(--muted);border-top:1px solid var(--line);margin-top:56px}
+footer a{color:var(--muted)}

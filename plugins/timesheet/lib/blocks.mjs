@@ -1,0 +1,146 @@
+import crypto from 'node:crypto';
+import { localDate, nextLocalMidnight, startOfLocalDay } from './time.mjs';
+
+export const DEFAULT_IDLE_MS = 10 * 60 * 1000;
+
+export function blockId(session, start) {
+  return 'b_' + crypto.createHash('sha1').update(`${session}:${start}`).digest('hex').slice(0, 12);
+}
+
+function sessionBlocks(events, idleMs, now) {
+  const blocks = [];
+  let block = null;
+  let turn = null;
+  let lastEnd = null;
+
+  const closeTurn = (end) => {
+    turn.end = Math.max(turn.t, end);
+    block.end = Math.max(block.end, end);
+    lastEnd = block.end;
+    turn = null;
+  };
+  const closeBlock = () => {
+    if (block) blocks.push(block);
+    block = null;
+    lastEnd = null;
+  };
+
+  for (const ev of events) {
+    switch (ev.e) {
+      case 'prompt': {
+        if (turn) closeTurn(turn.last);
+        if (block && (ev.p !== block.project || ev.t - lastEnd > idleMs)) closeBlock();
+        if (!block) {
+          block = { session: ev.s, project: ev.p, name: ev.n, start: ev.t, end: ev.t, prompts: [], turns: [], live: false };
+        }
+        if (ev.n) block.name = ev.n;
+        block.prompts.push({ t: ev.t, text: ev.x || '' });
+        turn = { t: ev.t, text: ev.x || '', last: ev.t, end: ev.t, live: false };
+        block.turns.push(turn);
+        break;
+      }
+      case 'beat':
+        if (turn && ev.t >= turn.last) {
+          turn.last = ev.t;
+          block.end = Math.max(block.end, ev.t);
+        }
+        break;
+      case 'stop':
+        if (turn) closeTurn(Math.max(ev.t, turn.last));
+        break;
+      case 'end':
+        if (turn) closeTurn(turn.last);
+        closeBlock();
+        break;
+    }
+  }
+
+  if (turn) {
+    if (now - turn.last <= idleMs) {
+      turn.end = Math.max(turn.t, now);
+      turn.live = true;
+      block.end = Math.max(block.end, now);
+      block.live = true;
+    } else {
+      turn.end = turn.last;
+      block.end = Math.max(block.end, turn.last);
+    }
+  }
+  closeBlock();
+  return blocks;
+}
+
+function splitAtMidnight(block) {
+  const pieces = [];
+  let start = block.start;
+  while (start < block.end) {
+    const end = Math.min(block.end, nextLocalMidnight(start));
+    pieces.push({
+      id: blockId(block.session, start),
+      session: block.session,
+      project: block.project,
+      name: block.name,
+      date: localDate(start),
+      start,
+      end,
+      prompts: block.prompts.filter((p) => p.t >= start && (p.t < end || end === block.end)),
+      live: block.live && end === block.end,
+    });
+    start = end;
+  }
+  return pieces;
+}
+
+function rawBlocks(events, idleMs, now) {
+  const bySession = new Map();
+  for (const ev of events) {
+    if (!bySession.has(ev.s)) bySession.set(ev.s, []);
+    bySession.get(ev.s).push(ev);
+  }
+  const out = [];
+  for (const list of bySession.values()) {
+    list.sort((a, b) => a.t - b.t);
+    out.push(...sessionBlocks(list, idleMs, now));
+  }
+  return out;
+}
+
+export function deriveBlocks(events, { idleMs = DEFAULT_IDLE_MS, now = Date.now() } = {}) {
+  return rawBlocks(events, idleMs, now).flatMap(splitAtMidnight).sort((a, b) => a.start - b.start);
+}
+
+export function segmentId(session, promptT, piece) {
+  return 's_' + crypto.createHash('sha1').update(`${session}:${promptT}:${piece}`).digest('hex').slice(0, 12);
+}
+
+export function deriveSegments(events, { idleMs = DEFAULT_IDLE_MS, now = Date.now() } = {}) {
+  const out = [];
+  for (const block of rawBlocks(events, idleMs, now)) {
+    block.turns.forEach((turn, i) => {
+      let start = i === 0 ? turn.t : block.turns[i - 1].end;
+      const end = turn.end;
+      let piece = 0;
+      while (start < end) {
+        const cut = Math.min(end, nextLocalMidnight(start));
+        out.push({
+          id: segmentId(block.session, turn.t, piece),
+          session: block.session,
+          project: block.project,
+          name: block.name,
+          date: localDate(start),
+          start,
+          end: cut,
+          prompt: turn.text,
+          promptAt: turn.t,
+          blockId: blockId(block.session, Math.max(block.start, startOfLocalDay(start))),
+          live: turn.live && cut === end,
+        });
+        start = cut;
+        piece++;
+      }
+    });
+  }
+  return out.sort((a, b) => a.start - b.start);
+}
+
+export const duration = (b) => b.end - b.start;
