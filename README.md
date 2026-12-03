@@ -13,6 +13,7 @@ A Claude Code plugin that tracks the time you spend working with Claude, per pro
 - [Full documentation](plugins/timesheet/README.md)
 - [Website](https://kapilbindal1.github.io/claude-timesheet/)
 - [Privacy policy](https://kapilbindal1.github.io/claude-timesheet/privacy/)
+- [Terms of service](https://kapilbindal1.github.io/claude-timesheet/terms/)
 
 ## Repository layout
 
@@ -20,7 +21,7 @@ A Claude Code plugin that tracks the time you spend working with Claude, per pro
 | --- | --- |
 | `.claude-plugin/marketplace.json` | Marketplace that lists the plugin |
 | `plugins/timesheet/` | The plugin |
-| `site/` | Website and privacy policy (GitHub Pages) |
+| `site/` | Website, privacy policy and terms (GitHub Pages) |
 | `test/` | Tests: `npm test` (Node 18+) |
 | `tools/` | Developer scripts |
 
