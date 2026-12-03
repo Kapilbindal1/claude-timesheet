@@ -323,3 +323,57 @@ test('holiday and leave: written as a labelled row in every project tab of that 
   const noteCol = ov[0].indexOf('Note');
   assert.equal(ov.find((r) => r[0] === toSerial('2026-12-25'))[noteCol], 'Holiday: Christmas');
 });
+
+test('two tabs for one project are joined: rows move to one tab, the other tab goes, Summary has one column', async () => {
+  const g = new FakeGoogle();
+  const d = machine(turn('s1', '/Users/me/web', day(1, 9), 30, 'Folder work'));
+  await login(d, g);
+  await review(d, g);
+  addWork(d, turn('s2', 'github.com/acme/web', day(2, 9), 30, 'Repo work'));
+  startReview(d, day(5, 12));
+  tableFor(d);
+  editReview(d, { action: 'rename_project', project: 'github.com/acme/web', name: 'Web Repo' });
+  resetTokenCache();
+  await submitReview(d, { fetchImpl: g.fetch, now: day(5, 12) });
+  assert.deepEqual(file(g, 'Timesheet – December 2026').sheets.map((s) => s.title), ['Summary', 'Web', 'Web Repo']);
+
+  addWork(d, turn('s2', 'github.com/acme/web', day(3, 9), 30, 'More repo work'));
+  startReview(d, day(5, 12));
+  tableFor(d);
+  editReview(d, { action: 'rename_project', project: 'Web Repo', name: 'Web' });
+  resetTokenCache();
+  await submitReview(d, { fetchImpl: g.fetch, now: day(5, 12) });
+  assert.deepEqual(file(g, 'Timesheet – December 2026').sheets.map((s) => s.title), ['Summary', 'Web']);
+  assert.deepEqual(work(tab(g, 'Web', 'Dec 2026')).map((r) => [r[0], r[1]]), [
+    ['2026-12-01', 'Folder work'], ['2026-12-02', 'Repo work'], ['2026-12-03', 'More repo work'],
+  ]);
+  assert.deepEqual(tab(g, 'Summary', 'Dec 2026').grid[0], ['Date', 'Web', 'Total', 'Note']);
+
+  addWork(d, turn('s1', '/Users/me/web', day(4, 9), 30, 'Folder again'));
+  await review(d, g);
+  assert.deepEqual(file(g, 'Timesheet – December 2026').sheets.map((s) => s.title), ['Summary', 'Web']);
+  assert.equal(work(tab(g, 'Web', 'Dec 2026')).length, 4);
+});
+
+test('joining tabs keeps a tab that has text typed by hand', async () => {
+  const g = new FakeGoogle();
+  const d = machine([...turn('s1', '/Users/me/web', day(1, 9), 30, 'Folder work'), ...turn('s2', 'github.com/acme/web', day(1, 11), 30, 'Repo work')]);
+  await login(d, g);
+  startReview(d, day(5, 12));
+  tableFor(d);
+  editReview(d, { action: 'rename_project', project: '/Users/me/web', name: 'Old' });
+  resetTokenCache();
+  await submitReview(d, { fetchImpl: g.fetch, now: day(5, 12) });
+  tab(g, 'Old', 'Dec 2026').grid[5][1] = 'My own note';
+  addWork(d, turn('s2', 'github.com/acme/web', day(2, 9), 30, 'More'));
+  startReview(d, day(5, 12));
+  tableFor(d);
+  editReview(d, { action: 'rename_project', project: 'Web', name: 'Old' });
+  resetTokenCache();
+  await submitReview(d, { fetchImpl: g.fetch, now: day(5, 12) });
+  const old = file(g, 'Timesheet – December 2026').sheets.find((s) => s.grid.some((r) => r?.[1] === 'My own note'));
+  assert.ok(old);
+  assert.equal(work(old).filter((r) => r[5]).length, 0);
+  const kept = file(g, 'Timesheet – December 2026').sheets.find((s) => s !== old && s.title.startsWith('Old'));
+  assert.deepEqual(work(kept).map((r) => r[1]).sort(), ['Folder work', 'More', 'Repo work']);
+});

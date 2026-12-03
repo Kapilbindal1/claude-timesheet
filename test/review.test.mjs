@@ -75,7 +75,7 @@ test('acceptance 8: earlier unsubmitted days appear under their own date', () =>
   assert.match(table, /1 Dec 2026[\s\S]*Day one work[\s\S]*3 Dec 2026[\s\S]*Day three work/);
 });
 
-test('short blocks attach to the nearest feature, or are dropped when none exists', () => {
+test('short work is never dropped: it goes to the classifier, or gets its own row', () => {
   const d = dataWith([
     ...turn('s1', 'app', day(2, 9), 30, 'Main work'),
     ...turn('s2', 'app', day(2, 9, 45), 1, 'tiny question'),
@@ -83,11 +83,79 @@ test('short blocks attach to the nearest feature, or are dropped when none exist
   ]);
   startReview(d, NOW);
   const input = classifierInput(d, NOW);
-  assert.deepEqual(input.projects.map((p) => p.segments.length), [1]);
+  assert.deepEqual(input.projects.map((p) => p.segments.length), [2, 1]);
   tableFor(d);
   const rows = buildRows(readDraft(d));
-  assert.equal(rows.length, 1);
-  assert.equal(rows[0].segments.length, 2);
+  assert.equal(rows.length, 3);
+  assert.ok(rows.some((r) => r.project === 'lonely' && r.title === 'tiny elsewhere'));
+});
+
+test('work still running is included up to the moment of the review; what follows comes back later', () => {
+  const d = dataWith([
+    ...turn('s1', 'app', day(5, 11), 10, 'Earlier work'),
+    { t: day(5, 11, 20), e: 'prompt', s: 's1', p: 'app', n: 'app', x: 'Work in progress' },
+    { t: day(5, 11, 24), e: 'beat', s: 's1', p: 'app' },
+  ]);
+  const r = startReview(d, day(5, 11, 25));
+  assert.equal(r.segments, 2);
+  const live = Object.values(readDraft(d).segments).find((s) => s.prompt === 'Work in progress');
+  assert.equal(live.end, day(5, 11, 25));
+  writeJsonAtomic(path.join(d, 'submitted.json'), { entries: ['x'], segments: Object.fromEntries(
+    Object.values(readDraft(d).segments).map((s) => [s.id, { end: s.end, entry: 'x', at: 0 }])) });
+  fs.appendFileSync(path.join(d, 'events', '2026-12-05.jsonl'), [
+    { v: 1, t: day(5, 11, 32), e: 'beat', s: 's1', p: 'app' },
+    { v: 1, t: day(5, 11, 35), e: 'stop', s: 's1', p: 'app' },
+  ].map((e) => JSON.stringify(e)).join('\n') + '\n');
+  startReview(d, day(5, 13));
+  const rest = Object.values(readDraft(d).segments);
+  assert.equal(rest.length, 1);
+  assert.deepEqual([rest[0].prompt, rest[0].start, rest[0].end], ['Work in progress', day(5, 11, 25), day(5, 11, 35)]);
+  writeJsonAtomic(path.join(d, 'submitted.json'), { entries: ['x'], segments: {
+    ...JSON.parse(fs.readFileSync(path.join(d, 'submitted.json'), 'utf8')).segments,
+    [rest[0].id]: { end: rest[0].end, entry: 'y', at: 0 } } });
+  assert.equal(startReview(d, day(5, 13)).segments, 0);
+});
+
+test("Claude's own notes folder counts toward the project the session was working on", () => {
+  const notes = path.join(process.env.CLAUDE_CONFIG_DIR, 'projects', '-Users-me', 'memory');
+  const d = dataWith([
+    ...turn('s1', 'app', day(2, 9), 20, 'Build the thing'),
+    { t: day(2, 9, 25), e: 'prompt', s: 's1', p: notes, n: 'memory', c: notes, x: 'yes push it' },
+    { t: day(2, 9, 30), e: 'stop', s: 's1', p: notes },
+    { t: day(2, 15), e: 'prompt', s: 's2', p: notes, n: 'memory', c: notes, x: 'tidy my notes' },
+    { t: day(2, 15, 10), e: 'stop', s: 's2', p: notes },
+  ]);
+  startReview(d, NOW);
+  const segs = Object.values(readDraft(d).segments);
+  assert.equal(segs.find((s) => s.prompt === 'yes push it').project, 'app');
+  assert.equal(segs.find((s) => s.prompt === 'tidy my notes').project, notes);
+});
+
+test('a folder and its later git remote are one project', () => {
+  const d = dataWith([
+    ...turn('s1', '/Users/me/shop', day(2, 9), 20, 'Before the remote'),
+    { t: day(2, 11), e: 'prompt', s: 's2', p: 'github.com/acme/shop', n: 'shop', r: '/Users/me/shop', x: 'After the remote' },
+    { t: day(2, 11, 20), e: 'stop', s: 's2', p: 'github.com/acme/shop' },
+  ]);
+  startReview(d, NOW);
+  assert.deepEqual([...new Set(Object.values(readDraft(d).segments).map((s) => s.project))], ['github.com/acme/shop']);
+});
+
+test('projects with the same name are one project; renaming one place keeps it apart', () => {
+  const d = dataWith([
+    ...turn('s1', '/Users/me/web', day(2, 9), 20, 'Folder work'),
+    ...turn('s2', 'github.com/acme/web', day(2, 11), 20, 'Repo work'),
+  ]);
+  startReview(d, NOW);
+  assert.equal(classifierInput(d, NOW).projects.length, 1);
+  const table = tableFor(d);
+  assert.match(table, /share one tab/);
+  assert.deepEqual([...new Set(buildRows(readDraft(d)).map((r) => r.project))], ['github.com/acme/web']);
+  editReview(d, { action: 'rename_project', project: '/Users/me/web', name: 'Old Web' });
+  const rows = buildRows(readDraft(d));
+  assert.deepEqual(rows.map((r) => r.projectName).sort(), ['Old Web', 'Web']);
+  editReview(d, { action: 'rename_project', project: 'Old Web', name: 'Web' });
+  assert.deepEqual([...new Set(buildRows(readDraft(d)).map((r) => r.project))], ['github.com/acme/web']);
 });
 
 test('the review excludes live work and timesheet commands', () => {

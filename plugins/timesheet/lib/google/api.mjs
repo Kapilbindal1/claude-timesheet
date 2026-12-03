@@ -1,7 +1,7 @@
 import { AuthError } from './oauth.mjs';
 import { APP_PROPERTY } from './client.mjs';
 import { monthTabRequests, overviewRequests, isOurRule, ruleSignature, tabColorFor, colLetter } from './style.mjs';
-import { daysOfMonth, toSerial, FIRST_ROW, labelText } from './layout.mjs';
+import { daysOfMonth, toSerial, FIRST_ROW, labelText, readModel, planMonth, isEntryId } from './layout.mjs';
 
 const DRIVE = 'https://www.googleapis.com/drive/v3';
 const SHEETS = 'https://sheets.googleapis.com/v4/spreadsheets';
@@ -176,6 +176,31 @@ export class GoogleApi {
     if (title === tab.title) return;
     await this.batch(sheet.id, [{ updateSheetProperties: { properties: { sheetId: tab.sheetId, title }, fields: 'title' } }]);
     tab.title = title;
+  }
+
+  // Moves the rows the plugin wrote from one project tab into another. The emptied tab is deleted
+  // unless it holds something typed by hand.
+  async joinTab(sheet, from, to) {
+    const rows = await this.monthRows(sheet.id, from.title);
+    const model = readModel(rows);
+    const entries = rows.map((r, i) => ({ r, m: model[i] }))
+      .filter(({ m }) => m.date && isEntryId(m.id))
+      .map(({ r, m }) => ({ date: m.date, title: r[1] ?? '', description: r[2] ?? '', realHours: Number(r[3]) || 0, loggedHours: Number(r[4]) || 0, entryId: m.id }));
+    const ops = planMonth(await this.monthRows(sheet.id, to.title), entries);
+    if (ops.length) await this.applyMonthOps(sheet.id, to.sheetId, ops);
+    const handTyped = model.some((m) => m.filled && !m.id);
+    if (handTyped) {
+      const clear = model.map((m, i) => ({ m, i })).filter(({ m }) => m.date && isEntryId(m.id)).map(({ i }) => ({ updateCells: {
+        start: { sheetId: from.sheetId, rowIndex: FIRST_ROW + i, columnIndex: 1 },
+        rows: [{ values: [1, 2, 3, 4, 5].map(() => ({})) }],
+        fields: 'userEnteredValue',
+      } }));
+      if (clear.length) await this.batch(sheet.id, clear);
+      return false;
+    }
+    await this.batch(sheet.id, [{ deleteSheet: { sheetId: from.sheetId } }]);
+    sheet.tabs.splice(sheet.tabs.indexOf(from), 1);
+    return true;
   }
 
   async monthRows(id, title) {

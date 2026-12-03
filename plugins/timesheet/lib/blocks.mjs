@@ -1,5 +1,6 @@
 import crypto from 'node:crypto';
 import { localDate, nextLocalMidnight, startOfLocalDay } from './time.mjs';
+import { isClaudeNotesDir } from './project.mjs';
 
 export const DEFAULT_IDLE_MS = 10 * 60 * 1000;
 
@@ -12,6 +13,7 @@ function sessionBlocks(events, idleMs, now) {
   let block = null;
   let turn = null;
   let lastEnd = null;
+  let lastProject = null;
 
   const closeTurn = (end) => {
     turn.end = Math.max(turn.t, end);
@@ -28,12 +30,15 @@ function sessionBlocks(events, idleMs, now) {
   for (const ev of events) {
     switch (ev.e) {
       case 'prompt': {
+        const inherit = lastProject && isClaudeNotesDir(ev.c);
+        const project = inherit ? lastProject.id : ev.p;
+        if (!inherit) lastProject = { id: ev.p, name: ev.n };
         if (turn) closeTurn(turn.last);
-        if (block && (ev.p !== block.project || ev.t - lastEnd > idleMs)) closeBlock();
+        if (block && (project !== block.project || ev.t - lastEnd > idleMs)) closeBlock();
         if (!block) {
-          block = { session: ev.s, project: ev.p, name: ev.n, start: ev.t, end: ev.t, prompts: [], turns: [], live: false };
+          block = { session: ev.s, project, name: inherit ? lastProject.name : ev.n, start: ev.t, end: ev.t, prompts: [], turns: [], live: false };
         }
-        if (ev.n) block.name = ev.n;
+        if (ev.n && !inherit) block.name = ev.n;
         block.prompts.push({ t: ev.t, text: ev.x || '' });
         turn = { t: ev.t, text: ev.x || '', last: ev.t, end: ev.t, live: false };
         block.turns.push(turn);

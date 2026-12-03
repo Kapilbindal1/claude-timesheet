@@ -12,7 +12,7 @@ Run the timesheet review. Keep your own messages short; the table carries the in
    - "make 2 one hour" → `set_time` row 2, minutes 60
    - "merge 3 into 1" → `merge` rows [1, 3]
    - "drop 4", "rename 2 to …", "move 5 to petlr", "undo"
-   - "call shop-web Acme Storefront", "the project should be Acme" → `rename_project` with project = its current name, name = the new name. Renaming a project that already has a tab renames the tab on submit.
+   - "call shop-web Acme Storefront", "the project should be Acme" → `rename_project` with project = its current name, name = the new name. Renaming a project that already has a tab renames the tab on submit. Places with the same name are one project and share one tab; to keep one apart ("the /Users/me/web folder is a different project"), use `rename_project` with project = that place as shown under "Found in", and the new name.
    - Days off ("Saturday and Sunday are off", "only Sundays", "I work every day") → `set_days_off` with the day names (empty list for every day), then show the returned table. Ask only when the table says they are not set; they are saved for later reviews. If the user wants to change them later, use the same tool.
    - Work on a day off: "keep it" → no change. "move 6 to Friday" or "put the weekend work on Friday" → `move_date` for each row, with the date of that Friday (the one just before the row's date unless the user says otherwise), as YYYY-MM-DD. Words like a weekday or a date mean `move_date`; a project name means `move`.
    - Days with no work: "3 Dec was leave", "the 25th is a holiday (Christmas)", "just no Claude work" → `set_day_labels` with kind holiday, leave or none, and a short note if given. Upcoming holidays can be added the same way.

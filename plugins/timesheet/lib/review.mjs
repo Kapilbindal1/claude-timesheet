@@ -6,7 +6,6 @@ import { redact, cleanTitle, cleanDescription } from './redact.mjs';
 import { readDaysOff, isDayOff, readDayLabels } from './days-off.mjs';
 import { localDate, shiftDate, formatDate, fmtDuration, localTime, unionMs } from './time.mjs';
 
-export const SHORT_BLOCK_MS = 2 * 60 * 1000;
 const PROMPT_CHARS = 300;
 const RECENT_DAYS = 14;
 const HISTORY_MAX = 50;
@@ -17,13 +16,62 @@ const rowKey = (fid, date) => `${fid}|${date}`;
 
 export class ReviewError extends Error {}
 
-export function pendingSegments(dataDir, now = Date.now(), exclude = new Set(), { includeIgnored = false } = {}) {
+// Projects that are one project: a folder and its later git remote (recorded by the hook),
+// plus projects the user joined by giving them the same name.
+export function projectAliases(state, events) {
+  const map = { ...(state.aliases || {}) };
+  for (const ev of events) if (ev.e === 'prompt' && ev.r && ev.r !== ev.p && !map[ev.r]) map[ev.r] = ev.p;
+  return map;
+}
+
+export function resolveAlias(map, id) {
+  const seen = new Set();
+  while (map[id] && !seen.has(id)) { seen.add(id); id = map[id]; }
+  return id;
+}
+
+const pathLike = (id) => /^(\/|[a-z]:[\\/]|\\\\)/i.test(id);
+
+// Projects with the same name share one tab. The one kept is a project already in the sheet,
+// then a git remote over a folder path.
+export function projectJoins(draft) {
+  const known = { ...(draft.knownProjects || {}), ...draft.projects };
+  const rank = (id) => `${draft.knownProjects?.[id] ? 0 : 1}${id.startsWith('name:') ? 2 : pathLike(id) ? 1 : 0}${id}`;
+  const ids = Object.keys(known).sort((a, b) => rank(a).localeCompare(rank(b)));
+  const first = new Map();
+  const join = {};
+  for (const id of ids) {
+    const key = String(known[id]).trim().toLowerCase();
+    if (!first.has(key)) first.set(key, id);
+    join[id] = first.get(key);
+  }
+  return { join, names: known };
+}
+
+// Work already submitted up to some moment is cut there: what came after is pending again.
+function unsubmittedPart(s, submitted) {
+  let id = s.id;
+  let start = s.start;
+  for (let rec = submitted[id]; rec; rec = submitted[id]) {
+    if (!(rec.end < s.end)) return null;
+    start = Math.max(start, rec.end);
+    id = `${s.id}~${rec.end}`;
+  }
+  return id === s.id ? s : { ...s, id, start };
+}
+
+export function pendingSegments(dataDir, now = Date.now(), exclude = new Set(), { includeIgnored = false, includeLive = false } = {}) {
   const state = readState(dataDir);
   const ignored = includeIgnored ? new Set() : new Set(state.ignored);
-  const submitted = readSubmitted(dataDir);
+  const submitted = readSubmitted(dataDir).segments;
   const events = readEvents(dataDir, listEventDates(dataDir));
+  const aliases = projectAliases(state, events);
   return deriveSegments(events, { idleMs: state.settings.idleMinutes * 60000, now })
-    .filter((s) => !s.live && s.end > s.start && !submitted.segments[s.id] && !exclude.has(s.id) && !ignored.has(s.project))
+    .filter((s) => (includeLive || !s.live) && s.end > s.start)
+    .map((s) => unsubmittedPart(s, submitted))
+    .filter((s) => s && s.end > s.start && !exclude.has(s.id))
+    .map((s) => ({ ...s, project: resolveAlias(aliases, s.project) }))
+    .filter((s) => !ignored.has(s.project))
     .map((s) => ({ ...s, name: state.renames[s.project] || suggestProjectName(s.name || s.project), named: Boolean(state.renames[s.project]) }));
 }
 
@@ -40,9 +88,7 @@ export function suggestProjectName(raw) {
 }
 
 export function startReview(dataDir, now = Date.now(), exclude = new Set()) {
-  const segs = pendingSegments(dataDir, now, exclude);
-  const blockMs = new Map();
-  for (const s of segs) blockMs.set(s.blockId, (blockMs.get(s.blockId) || 0) + (s.end - s.start));
+  const segs = pendingSegments(dataDir, now, exclude, { includeLive: true });
 
   const draft = {
     version: 1,
@@ -71,7 +117,6 @@ export function startReview(dataDir, now = Date.now(), exclude = new Set()) {
       end: s.end,
       prompt: redact(s.prompt).replace(/\s+/g, ' ').trim().slice(0, PROMPT_CHARS),
       blockId: s.blockId,
-      short: blockMs.get(s.blockId) < SHORT_BLOCK_MS,
     };
   }
   writeDraft(dataDir, draft);
@@ -124,9 +169,11 @@ export function classifierInput(dataDir, now = Date.now()) {
   const today = localDate(now);
   const recent = recentFeatures(dataDir, today);
   const sessionLabels = new Map();
-  const projects = Object.entries(draft.projects).map(([id, name]) => {
+  const { join, names } = projectJoins(draft);
+  const canon = [...new Set(Object.keys(draft.projects).map((id) => join[id]))];
+  const projects = canon.map((id) => [id, names[id]]).map(([id, name]) => {
     const segments = Object.values(draft.segments)
-      .filter((s) => s.project === id && !s.short)
+      .filter((s) => join[s.project] === id)
       .sort((a, b) => a.start - b.start)
       .map((s) => {
         if (!sessionLabels.has(s.session)) sessionLabels.set(s.session, `S${sessionLabels.size + 1}`);
@@ -156,10 +203,11 @@ function fallbackLabel(prompt) {
 }
 
 function assignFallback(draft, segIds) {
+  const { join } = projectJoins(draft);
   const groups = new Map();
   for (const id of segIds) {
     const s = draft.segments[id];
-    const key = `${s.project}|${s.session}|${s.date}`;
+    const key = `${join[s.project]}|${s.session}|${s.date}`;
     if (!groups.has(key)) groups.set(key, []);
     groups.get(key).push(s);
   }
@@ -168,7 +216,7 @@ function assignFallback(draft, segIds) {
     const fid = newFeatureId();
     draft.features[fid] = {
       id: fid,
-      project: segs[0].project,
+      project: join[segs[0].project],
       title: fallbackLabel(segs[0].prompt),
       description: '',
       confidence: 'low',
@@ -178,37 +226,21 @@ function assignFallback(draft, segIds) {
   }
 }
 
-function attachShort(draft) {
-  const assigned = Object.values(draft.segments).filter((s) => !s.short && draft.assign[s.id]);
-  for (const s of Object.values(draft.segments)) {
-    if (!s.short || draft.assign[s.id]) continue;
-    let best = null;
-    let bestGap = Infinity;
-    for (const o of assigned) {
-      if (o.project !== s.project) continue;
-      const gap = Math.max(0, o.start - s.end, s.start - o.end);
-      if (gap < bestGap) { bestGap = gap; best = o; }
-    }
-    if (best) draft.assign[s.id] = draft.assign[best.id];
-    else draft.handled.push(s.id);
-  }
-  for (const id of draft.handled) delete draft.segments[id];
-}
-
 export function saveClassification(dataDir, result, now = Date.now()) {
   const draft = requireDraft(dataDir);
   const recent = new Map(recentFeatures(dataDir, localDate(now)).map((f) => [f.id, f]));
   draft.features = {};
   draft.assign = {};
   let accepted = 0;
+  const { join } = projectJoins(draft);
 
   for (const p of Array.isArray(result?.projects) ? result.projects : []) {
     for (const f of Array.isArray(p?.features) ? p.features : []) {
       const segIds = (Array.isArray(f?.segments) ? f.segments : [])
-        .filter((id) => draft.segments[id] && !draft.segments[id].short && !draft.assign[id]);
+        .filter((id) => draft.segments[id] && !draft.assign[id]);
       if (!segIds.length) continue;
-      const project = draft.segments[segIds[0]].project;
-      const own = segIds.filter((id) => draft.segments[id].project === project);
+      const project = join[draft.segments[segIds[0]].project];
+      const own = segIds.filter((id) => join[draft.segments[id].project] === project);
       const prior = recent.get(f.feature);
       const fid = prior && prior.project === project ? prior.id : newFeatureId();
       if (!draft.features[fid]) {
@@ -225,9 +257,8 @@ export function saveClassification(dataDir, result, now = Date.now()) {
     }
   }
 
-  const missing = Object.values(draft.segments).filter((s) => !s.short && !draft.assign[s.id]).map((s) => s.id);
+  const missing = Object.values(draft.segments).filter((s) => !draft.assign[s.id]).map((s) => s.id);
   if (missing.length) assignFallback(draft, missing);
-  attachShort(draft);
   draft.classified = true;
   draft.history = [];
   writeDraft(dataDir, draft);
@@ -235,6 +266,7 @@ export function saveClassification(dataDir, result, now = Date.now()) {
 }
 
 export function buildRows(draft) {
+  const { join, names } = projectJoins(draft);
   const groups = new Map();
   for (const s of Object.values(draft.segments)) {
     const fid = draft.assign[s.id];
@@ -253,8 +285,8 @@ export function buildRows(draft) {
       key: g.key,
       featureId: g.fid,
       date: g.date,
-      project: f.project,
-      projectName: draft.projects[f.project] || f.project,
+      project: join[f.project] || f.project,
+      projectName: names[join[f.project] || f.project] || f.project,
       title: f.title,
       description: f.description,
       lowConfidence: f.confidence !== 'high',
@@ -277,11 +309,20 @@ export function renderTable(draft) {
   const rows = buildRows(draft);
   if (!rows.length) return 'Nothing left to submit: every row has been dropped. Say "undo" to bring rows back, or cancel.';
   const out = [];
-  const fresh = [...new Set(rows.map((r) => r.project))].filter((id) => (draft.newProjects || []).includes(id));
+  const { join } = projectJoins(draft);
+  const raw = [...new Set(rows.flatMap((r) => r.segments.map((x) => x.project)))];
+  const fresh = raw.filter((id) => (draft.newProjects || []).includes(id) && draft.projects[id]);
   if (fresh.length) {
     out.push(`**New project${fresh.length === 1 ? '' : 's'}: confirm the name${fresh.length === 1 ? '' : 's'}**`, '', '| Name in your sheet | Found in |', '|---|---|');
-    for (const id of fresh) out.push(`| ${cell(draft.projects[id])} | ${cell(id.startsWith('name:') ? 'added in this review' : id)} |`);
-    out.push('', 'Each name becomes a tab in your Google Sheet. Keep it, or tell me a better one.', '');
+    for (const id of fresh) {
+      const joinsKnown = join[id] !== id && draft.knownProjects?.[join[id]];
+      out.push(`| ${cell(draft.projects[id])}${joinsKnown ? ' (existing tab)' : ''} | ${cell(id.startsWith('name:') ? 'added in this review' : id)} |`);
+    }
+    out.push('', 'Each name becomes a tab in your Google Sheet. Keep it, or tell me a better one.');
+    if (raw.some((id) => join[id] !== id && (fresh.includes(id) || fresh.includes(join[id])))) {
+      out.push('Places with the same name are one project and share one tab. Rename one to keep them apart.');
+    }
+    out.push('');
   }
   const dates = [...new Set(rows.map((r) => r.date))];
   let allReal = 0;
@@ -321,8 +362,7 @@ export function renderTable(draft) {
 export function tableFor(dataDir) {
   const draft = requireDraft(dataDir);
   if (!draft.classified) {
-    assignFallback(draft, Object.values(draft.segments).filter((s) => !s.short).map((s) => s.id));
-    attachShort(draft);
+    assignFallback(draft, Object.keys(draft.segments));
     draft.classified = true;
     writeDraft(dataDir, draft);
   }
@@ -374,6 +414,22 @@ function findProject(draft, name, allowNew) {
   draft.projects[id] = want;
   draft.newProjects = [...new Set([...(draft.newProjects || []), id])];
   return id;
+}
+
+// After project names change, a feature whose work now belongs to different projects is split per project.
+function realignFeatures(draft) {
+  const { join } = projectJoins(draft);
+  const moved = new Map();
+  for (const seg of Object.values(draft.segments)) {
+    const fid = draft.assign[seg.id];
+    const f = fid && draft.features[fid];
+    if (!f) continue;
+    const project = join[seg.project] || seg.project;
+    if (join[f.project] === project) { f.project = project; continue; }
+    const key = `${fid}|${project}`;
+    if (!moved.has(key)) moved.set(key, cloneFeature(draft, f, { project }));
+    draft.assign[seg.id] = moved.get(key);
+  }
 }
 
 function cloneFeature(draft, from, overrides = {}) {
@@ -505,7 +561,7 @@ export function editReview(dataDir, edit) {
       const [y, mo, dd] = date.split('-').map(Number);
       const start = new Date(y, mo - 1, dd).getTime();
       const id = 'm_' + crypto.randomBytes(6).toString('hex');
-      draft.segments[id] = { id, session: 'manual', project, date, start, end: start + m * 60000, prompt: `Added by hand: ${title}`, blockId: id, short: false, manual: true };
+      draft.segments[id] = { id, session: 'manual', project, date, start, end: start + m * 60000, prompt: `Added by hand: ${title}`, blockId: id, manual: true };
       const fid = newFeatureId();
       draft.features[fid] = { id: fid, project, title, description: cleanDescription(edit.description) || '', confidence: 'high', existing: false };
       draft.assign[id] = fid;
@@ -528,16 +584,20 @@ export function editReview(dataDir, edit) {
     }
     case 'rename_project': {
       const want = String(edit.project || '').trim().toLowerCase();
+      const { join } = projectJoins(draft);
       const ids = [...new Set(rows.map((r) => r.project))];
+      const place = Object.keys(draft.projects).find((x) => x.toLowerCase() === want && join[x] !== x);
       const id = want
-        ? ids.find((x) => x.toLowerCase() === want || String(draft.projects[x]).toLowerCase() === want)
+        ? (place ? join[place] : ids.find((x) => x.toLowerCase() === want || String(projectJoins(draft).names[x]).toLowerCase() === want))
         : (edit.row ? row(edit.row).project : (ids.length === 1 ? ids[0] : null));
       if (!id) throw new ReviewError(`There is no project called "${edit.project}" in this review.`);
       const name = cleanProjectName(edit.name);
       if (!name) throw new ReviewError('The new project name is empty.');
-      const clash = Object.entries(draft.projects).find(([x, n]) => x !== id && n.toLowerCase() === name.toLowerCase());
-      if (clash) throw new ReviewError(`"${name}" is already the name of another project. Pick a different name, or move the rows there instead.`);
-      draft.projects[id] = name;
+      if (place) draft.projects[place] = name;
+      else for (const x of Object.keys({ ...(draft.knownProjects || {}), ...draft.projects })) {
+        if (join[x] === id && (draft.projects[x] || x === id)) draft.projects[x] = name;
+      }
+      realignFeatures(draft);
       break;
     }
     case 'drop': {

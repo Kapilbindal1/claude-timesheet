@@ -1,7 +1,7 @@
 import { resolveDataDir, logError } from '../lib/paths.mjs';
 import { readState } from '../lib/store.mjs';
 import { appendEvent } from '../lib/events.mjs';
-import { resolveProject } from '../lib/project.mjs';
+import { resolveProject, pathId } from '../lib/project.mjs';
 import { syncStatuslineFiles } from '../lib/user-settings.mjs';
 import { refreshReviewFlag } from '../lib/review-flag.mjs';
 import { purgeOldLogs } from '../lib/purge.mjs';
@@ -50,6 +50,8 @@ async function main() {
     if (kind === 'prompt') {
       ev.n = project.name;
       ev.c = cwd;
+      const root = pathId(project.root);
+      if (root !== project.id) ev.r = root;
       ev.x = String(input.prompt ?? '').slice(0, PROMPT_MAX);
     }
     if (kind === 'start' && input.source) ev.src = input.source;

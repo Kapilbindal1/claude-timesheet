@@ -1,6 +1,6 @@
 import { describeDays } from './days-off.mjs';
 import { readState } from './store.mjs';
-import { pendingSegments } from './review.mjs';
+import { pendingSegments, projectAliases, resolveAlias } from './review.mjs';
 import { readLink } from './google/account.mjs';
 import { listEventDates, readEvents } from './events.mjs';
 import { deriveBlocks, duration } from './blocks.mjs';
@@ -21,7 +21,11 @@ export function loadBlocks(dataDir, now = Date.now()) {
   const events = readEvents(dataDir, listEventDates(dataDir));
   const blocks = deriveBlocks(events, { idleMs: state.settings.idleMinutes * 60000, now })
     .filter((b) => duration(b) > 0);
-  for (const b of blocks) b.name = state.renames[b.project] || b.name || b.project;
+  const aliases = projectAliases(state, events);
+  for (const b of blocks) {
+    b.project = resolveAlias(aliases, b.project);
+    b.name = state.renames[b.project] || b.name || b.project;
+  }
   return { state, blocks };
 }
 

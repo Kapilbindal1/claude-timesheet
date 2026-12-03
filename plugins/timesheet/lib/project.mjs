@@ -1,4 +1,5 @@
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 
 function readText(file) {
@@ -61,7 +62,7 @@ export function normalizeRemote(url) {
   return slash === -1 ? u.toLowerCase() : u.slice(0, slash).toLowerCase() + u.slice(slash);
 }
 
-function pathId(p) {
+export function pathId(p) {
   const resolved = path.resolve(p);
   return process.platform === 'win32' ? resolved.toLowerCase() : resolved;
 }
@@ -78,4 +79,13 @@ export function resolveProject(cwd) {
   }
   const dir = path.resolve(cwd);
   return { id: pathId(dir), name: path.basename(dir) || dir, root: dir };
+}
+
+// Claude Code keeps its own notes and transcripts in <config dir>/projects. Work there is
+// housekeeping for whatever the session was already working on, not a project of its own.
+export function isClaudeNotesDir(cwd) {
+  if (!cwd) return false;
+  const base = pathId(path.join(process.env.CLAUDE_CONFIG_DIR || path.join(os.homedir(), '.claude'), 'projects'));
+  const dir = pathId(cwd);
+  return dir === base || dir.startsWith(base + path.sep);
 }

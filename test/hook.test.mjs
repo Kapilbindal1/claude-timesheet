@@ -61,6 +61,17 @@ test('logs a prompt with project, cwd and text when on, and prints nothing', asy
   assert.equal(ev.x, 'Fix the login bug');
 });
 
+test('a repo with a remote also records its folder, so earlier folder work joins it', async () => {
+  const { dataDir, cwd } = setup();
+  updateState(dataDir, (s) => { s.tracking = true; });
+  fs.mkdirSync(path.join(cwd, '.git'));
+  fs.writeFileSync(path.join(cwd, '.git', 'config'), '[remote "origin"]\n\turl = git@github.com:acme/shop.git\n');
+  await run(HOOK, { dataDir, input: prompt(cwd) });
+  const [ev] = lines(dataDir);
+  assert.equal(ev.p, 'github.com/acme/shop');
+  assert.equal(ev.r, cwd);
+});
+
 test('ignored projects log nothing', async () => {
   const { dataDir, cwd } = setup();
   updateState(dataDir, (s) => { s.tracking = true; s.ignored = [resolveProject(cwd).id]; });

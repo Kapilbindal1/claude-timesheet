@@ -6,6 +6,7 @@ const STATE_DEFAULTS = {
   tracking: false,
   ignored: [],
   renames: {},
+  aliases: {},
   settings: { idleMinutes: 10 },
 };
 
@@ -36,6 +37,7 @@ export function readState(dataDir) {
     ...s,
     ignored: Array.isArray(s.ignored) ? s.ignored : [],
     renames: s.renames && typeof s.renames === 'object' ? s.renames : {},
+    aliases: s.aliases && typeof s.aliases === 'object' ? s.aliases : {},
     settings: { ...STATE_DEFAULTS.settings, ...(s.settings || {}) },
   };
 }

@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { readSubmitted, readFeatures, readDraft, writeJsonAtomic, readState, updateState } from './store.mjs';
-import { ReviewError, buildRows } from './review.mjs';
+import { ReviewError, buildRows, projectJoins, resolveAlias } from './review.mjs';
 import { makeApi, readLink, ensureFolder, ensureMonthFile, projectKey, monthFileName } from './google/account.mjs';
 import { planMonth, readModel, isEntryId, monthOf, labelText } from './google/layout.mjs';
 import { monthTabRules, overviewRules } from './google/style.mjs';
@@ -78,9 +78,13 @@ export async function submitReview(dataDir, { fetchImpl = fetch, now = Date.now(
   const already = readSubmitted(dataDir).segments;
   for (const id of Object.keys(draft.segments)) if (already[id]) delete draft.segments[id];
 
-  const rows = buildRows(draft);
-  const folder = await ensureFolder(dataDir, api);
   const state = readState(dataDir);
+  draft.knownProjects = state.renames;
+  const rows = buildRows(draft);
+  const { join } = projectJoins(draft);
+  const joinedInto = (project) => [...new Set([...Object.keys(join), ...Object.keys(state.aliases || {})])]
+    .filter((id) => id !== project && (join[id] === project || resolveAlias(state.aliases || {}, id) === project));
+  const folder = await ensureFolder(dataDir, api);
   const labels = readDayLabels(dataDir);
 
   // One file per month; inside it a tab per project.
@@ -95,7 +99,12 @@ export async function submitReview(dataDir, { fetchImpl = fetch, now = Date.now(
     const pkey = projectKey(r.project);
     let tab = sheet.tabs.find((t) => t.project === pkey);
     const prev = state.renames[r.project];
-    if (tab && prev && prev !== r.projectName) await api.renameTab(sheet, tab, r.projectName);
+    const others = joinedInto(r.project).map(projectKey);
+    const extra = sheet.tabs.filter((t) => others.includes(t.project));
+    if (!tab && extra.length) tab = await api.addProjectTab(sheet, month, pkey, `${r.projectName} (joined)`);
+    let joined = false;
+    for (const t of extra) joined = (await api.joinTab(sheet, t, tab)) || joined;
+    if (tab && ((prev && prev !== r.projectName) || joined || extra.length)) await api.renameTab(sheet, tab, r.projectName);
     if (!tab) tab = await api.addProjectTab(sheet, month, pkey, r.projectName);
     targets.set(key, { sheet, tab, month, values: await api.monthRows(sheet.id, tab.title) });
   }
@@ -131,7 +140,13 @@ export async function submitReview(dataDir, { fetchImpl = fetch, now = Date.now(
   ];
   const features = {};
   for (const r of rows) features[r.featureId] = { id: r.featureId, project: r.project, title: r.title, description: r.description };
-  updateState(dataDir, (st) => { for (const r of rows) st.renames[r.project] = r.projectName; });
+  updateState(dataDir, (st) => {
+    st.aliases ||= {};
+    for (const r of rows) {
+      st.renames[r.project] = r.projectName;
+      for (const s of r.segments) if (s.project !== r.project) { st.aliases[s.project] = r.project; delete st.renames[s.project]; }
+    }
+  });
   writeJsonAtomic(journalPath(dataDir), { createdAt: now, entries, handled, features });
 
   let failure = null;
