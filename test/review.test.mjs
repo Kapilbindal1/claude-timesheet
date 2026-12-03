@@ -174,7 +174,8 @@ test('classifier output is validated: unknown ids ignored, missing segments fall
   const r = saveClassification(d, { projects: [{ project: 'app', features: [
     { feature: 'f_unknown', title: 'Rotate key sk-abcdefghijklmnop1234 in `config.ts` now please today ok', description: 'Set password=hunter2. Then more. And more.', confidence: 'high', segments: [a, 's_nope'] },
   ] }] }, NOW);
-  assert.deepEqual(r, { accepted: 1, fallback: 1 });
+  assert.deepEqual(r, { accepted: 1, remaining: 1 });
+  tableFor(d);
   const rows = buildRows(readDraft(d));
   const t = rows.find((x) => x.segments[0].id === a);
   assert.doesNotMatch(t.title + t.description, /sk-abc|hunter2|`/);
@@ -367,4 +368,144 @@ test('status line flag: review needed when finished days have unsubmitted work',
   assert.equal(refreshReviewFlag(fresh, now).needed, false);
   const own = dataWith(turn('s1', 'app', now - 26 * 3600000, 2, '/timesheet:status'));
   assert.equal(refreshReviewFlag(own, now).needed, false);
+});
+
+test('a long wait on a permission prompt is not counted; the turn carries on from the answer', () => {
+  const evs = [
+    { t: day(2, 10), e: 'prompt', s: 'a', p: 'p', n: 'p', x: 'Deploy it' },
+    { t: day(2, 10, 5), e: 'wait', s: 'a', p: 'p' },
+    { t: day(2, 11, 5), e: 'beat', s: 'a', p: 'p', f: 'deploy.sh' },
+    { t: day(2, 11, 10), e: 'stop', s: 'a', p: 'p', m: 'Deployed.' },
+  ];
+  const segs = deriveSegments(evs, { now: NOW });
+  assert.deepEqual(segs.map((s) => [(s.end - s.start) / MIN, s.cont]), [[5, false], [5, true]]);
+  assert.equal(segs[1].reply, 'Deployed.');
+  assert.deepEqual(segs[1].files, ['deploy.sh']);
+  const d = dataWith(evs);
+  startReview(d, NOW);
+  assert.match(classifierInput(d, NOW).projects[0].segments[1].prompt, /^\(continued after a long wait\) Deploy it/);
+});
+
+test('a short wait on a permission prompt counts as work', () => {
+  const segs = deriveSegments([
+    { t: day(2, 10), e: 'prompt', s: 'a', p: 'p', n: 'p', x: 'Deploy it' },
+    { t: day(2, 10, 5), e: 'wait', s: 'a', p: 'p' },
+    { t: day(2, 10, 8), e: 'beat', s: 'a', p: 'p' },
+    { t: day(2, 10, 10), e: 'stop', s: 'a', p: 'p' },
+  ], { now: NOW });
+  assert.deepEqual(segs.map((s) => (s.end - s.start) / MIN), [10]);
+});
+
+test('a wait that is never answered ends the turn where the wait began', () => {
+  const segs = deriveSegments([
+    { t: day(2, 10), e: 'prompt', s: 'a', p: 'p', n: 'p', x: 'Deploy it' },
+    { t: day(2, 10, 5), e: 'wait', s: 'a', p: 'p' },
+  ], { now: NOW });
+  assert.deepEqual(segs.map((s) => [(s.end - s.start) / MIN, s.live]), [[5, false]]);
+});
+
+test('prompts Claude Code sends by itself extend the turn before them instead of becoming work of their own', () => {
+  const evs = [
+    ...turn('a', 'p', day(2, 10), 5, 'Build the page'),
+    { t: day(2, 10, 7), e: 'prompt', s: 'a', p: 'p', n: 'p', x: '<agent-message from="x">\n[Subagent hand-back] report' },
+    { t: day(2, 10, 12), e: 'stop', s: 'a', p: 'p', m: 'Page built.' },
+    { t: day(2, 15), e: 'prompt', s: 'a', p: 'p', n: 'p', a: 1, x: '' },
+    { t: day(2, 15, 3), e: 'stop', s: 'a', p: 'p' },
+  ];
+  const segs = deriveSegments(evs, { now: NOW });
+  assert.deepEqual(segs.map((s) => [s.prompt, (s.end - s.start) / MIN, s.auto]), [['Build the page', 12, false], ['', 3, true]]);
+  assert.equal(segs[0].reply, 'Page built.');
+  const d = dataWith(evs);
+  startReview(d, NOW);
+  assert.match(classifierInput(d, NOW).projects[0].segments[1].prompt, /no prompt typed/);
+});
+
+test('the classifier gets the reply and edited files, with secrets removed', () => {
+  const d = dataWith([
+    { t: day(2, 10), e: 'prompt', s: 'a', p: 'app', n: 'app', x: 'yes' },
+    { t: day(2, 10, 2), e: 'beat', s: 'a', p: 'app', f: 'src/tax.js' },
+    { t: day(2, 10, 9), e: 'stop', s: 'a', p: 'app', m: 'Fixed tax rounding. token=abcd1234secretvalue' },
+  ]);
+  startReview(d, NOW);
+  const [seg] = classifierInput(d, NOW).projects[0].segments;
+  assert.deepEqual(seg.files, ['src/tax.js']);
+  assert.match(seg.reply, /^Fixed tax rounding/);
+  assert.doesNotMatch(seg.reply, /abcd1234secretvalue/);
+});
+
+test('two features saved with the same title in one project become one row', () => {
+  const d = dataWith([...turn('s1', 'app', day(2, 9), 20, 'Export work'), ...turn('s2', 'app', day(2, 14), 20, 'More export work')]);
+  startReview(d, NOW);
+  const ids = classifierInput(d, NOW).projects[0].segments.map((s) => s.id);
+  saveClassification(d, { projects: [{ project: 'app', features: [
+    { feature: 'new', title: 'Add CSV export', description: 'Added export.', confidence: 'high', segments: [ids[0]] },
+    { feature: 'new', title: 'add csv export', description: 'Added headers.', confidence: 'high', segments: [ids[1]] },
+  ] }] }, NOW);
+  const rows = buildRows(readDraft(d));
+  assert.equal(rows.length, 1);
+  assert.equal(rows[0].realMs, 40 * MIN);
+});
+
+test('a review can be limited to some days; the rest stays pending', () => {
+  const d = dataWith([...turn('s1', 'app', day(1, 9), 20, 'Day one work'), ...turn('s2', 'app', day(3, 9), 20, 'Day three work')]);
+  const r = startReview(d, NOW, new Set(), { from: '2026-12-03', to: '2026-12-03' });
+  assert.equal(r.segments, 1);
+  assert.deepEqual(r.outside, { segments: 1, days: 1 });
+  const table = tableFor(d);
+  assert.match(table, /Day three work/);
+  assert.doesNotMatch(table, /Day one work/);
+  assert.equal(startReview(d, NOW).segments, 2);
+});
+
+test('parallel sessions: the table asks, scale_day shares the day total, keep stops the question', () => {
+  const d = dataWith([
+    ...turn('s1', 'app', day(2, 9), 120, 'Build the report page'),
+    ...turn('s2', 'app', day(2, 9), 60, 'Fix the login test'),
+  ]);
+  startReview(d, NOW);
+  const ids = classifierInput(d, NOW).projects[0].segments.map((s) => s.id);
+  saveClassification(d, { projects: [{ project: 'app', features: [
+    { feature: 'new', title: 'Report page', description: 'Built it.', confidence: 'high', segments: [ids[0]] },
+    { feature: 'new', title: 'Login test', description: 'Fixed it.', confidence: 'high', segments: [ids[1]] },
+  ] }] }, NOW);
+  assert.match(tableFor(d), /Parallel sessions on Wed, 2 Dec 2026:\*\* 3h 00m would be logged, but the day's work spans 2h 00m/);
+  const kept = editReview(d, { action: 'keep', date: '2026-12-02' });
+  assert.doesNotMatch(kept, /Parallel sessions on/);
+  editReview(d, { action: 'undo' });
+  const scaled = editReview(d, { action: 'scale_day', date: '2026-12-02', minutes: 120 });
+  assert.doesNotMatch(scaled, /Parallel sessions on/);
+  assert.deepEqual(buildRows(readDraft(d)).map((r) => r.logMinutes).sort((a, b) => a - b), [45, 75]);
+  assert.throws(() => editReview(d, { action: 'scale_day', date: '2026-12-02', minutes: 15 }), /between/);
+});
+
+test('reviewing fewer days than an unfinished review asks first, and changes nothing until the user chooses', () => {
+  const d = dataWith([...turn('s1', 'app', day(1, 9), 20, 'Day one work'), ...turn('s2', 'app', day(3, 9), 20, 'Day three work')]);
+  startReview(d, NOW);
+  tableFor(d);
+  const scope = { from: '2026-12-03', to: '2026-12-03' };
+  assert.equal(startReview(d, NOW, new Set(), scope).blocked, undefined);
+  startReview(d, NOW);
+  editReview(d, { action: 'set_time', row: 1, minutes: 90 });
+  const before = JSON.stringify(readDraft(d));
+  const r = startReview(d, NOW, new Set(), scope);
+  assert.deepEqual([r.blocked, r.days], [true, ['2026-12-01']]);
+  assert.equal(JSON.stringify(readDraft(d)), before);
+  assert.equal(startReview(d, NOW).segments, 2);
+  assert.equal(buildRows(readDraft(d))[0].logMinutes, 90);
+  assert.equal(startReview(d, NOW, new Set(), { ...scope, narrow: true }).segments, 1);
+});
+
+test('a row that looks personal blocks the submit until the user keeps or drops it', async () => {
+  const { submitReview } = await import('../plugins/timesheet/lib/submit.mjs');
+  const d = dataWith([...turn('s1', 'app', day(2, 9), 20, 'Fix login'), ...turn('s2', 'app', day(2, 14), 20, 'Find a restaurant')]);
+  startReview(d, NOW);
+  const ids = classifierInput(d, NOW).projects[0].segments.map((s) => s.id);
+  saveClassification(d, { projects: [{ project: 'app', features: [
+    { feature: 'new', title: 'Fix login', description: 'Fixed it.', confidence: 'high', segments: [ids[0]] },
+    { feature: 'new', title: 'Restaurant search', description: 'Looked for one.', confidence: 'high', segments: [ids[1]], personal: true },
+  ] }] }, NOW);
+  const fetchImpl = () => { throw new Error('Google must not be called'); };
+  await assert.rejects(submitReview(d, { fetchImpl }), /row 2 looks personal/);
+  editReview(d, { action: 'drop', row: 2 });
+  await assert.rejects(submitReview(d, { fetchImpl }), (err) => !/personal/.test(err.message));
 });

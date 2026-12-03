@@ -33,3 +33,15 @@ export function logError(dataDir, where, err) {
     fs.appendFileSync(file, `${new Date().toISOString()} [${where}] ${msg}\n`, { mode: 0o600 });
   } catch {}
 }
+
+// Problems logged since a moment: how many, and the first line of the latest ones.
+export function recentErrors(dataDir, since) {
+  let text = '';
+  try { text = fs.readFileSync(path.join(dataDir, 'errors.log'), 'utf8'); } catch {}
+  const hits = [];
+  for (const line of text.split('\n')) {
+    const m = /^(\d{4}-\d{2}-\d{2}T[\d:.]+Z) \[([^\]]*)\] (.*)$/.exec(line);
+    if (m && Date.parse(m[1]) >= since) hits.push({ at: Date.parse(m[1]), where: m[2], message: m[3].slice(0, 160) });
+  }
+  return hits;
+}

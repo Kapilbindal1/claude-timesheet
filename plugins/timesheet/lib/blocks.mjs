@@ -4,6 +4,10 @@ import { isClaudeNotesDir } from './project.mjs';
 
 export const DEFAULT_IDLE_MS = 10 * 60 * 1000;
 
+// Prompts Claude Code sends by itself (a background agent or task reporting back), not typed by the user.
+const AUTO_RE = /^\s*(?:<agent-message\b|<task-notification\b|<system-reminder>|\[SYSTEM NOTIFICATION)/;
+export const isAutoPrompt = (ev) => ev.a === 1 || AUTO_RE.test(ev.x || '');
+
 export function blockId(session, start) {
   return 'b_' + crypto.createHash('sha1').update(`${session}:${start}`).digest('hex').slice(0, 12);
 }
@@ -26,6 +30,21 @@ function sessionBlocks(events, idleMs, now) {
     block = null;
     lastEnd = null;
   };
+  // Claude asked the user something (a permission prompt) and the answer took longer than the idle
+  // threshold: the wait is not work. The turn ends where the wait began and carries on from the answer.
+  const resume = (ev) => {
+    if (!turn) return;
+    const waitAt = turn.waitAt;
+    turn.waitAt = null;
+    if (!waitAt || ev.t - waitAt <= idleMs) return;
+    const prev = turn;
+    const b = block;
+    closeTurn(waitAt);
+    closeBlock();
+    block = { session: b.session, project: b.project, name: b.name, start: ev.t, end: ev.t, prompts: [], turns: [], live: false };
+    turn = { t: ev.t, text: prev.text, auto: prev.auto, cont: true, last: ev.t, end: ev.t, live: false, files: [] };
+    block.turns.push(turn);
+  };
 
   for (const ev of events) {
     switch (ev.e) {
@@ -35,23 +54,45 @@ function sessionBlocks(events, idleMs, now) {
         if (!inherit) lastProject = { id: ev.p, name: ev.n };
         if (turn) closeTurn(turn.last);
         if (block && (project !== block.project || ev.t - lastEnd > idleMs)) closeBlock();
+        const auto = isAutoPrompt(ev);
+        if (auto && block && block.turns.length) {
+          turn = block.turns[block.turns.length - 1];
+          turn.last = ev.t;
+          turn.waitAt = null;
+          block.end = Math.max(block.end, ev.t);
+          break;
+        }
         if (!block) {
           block = { session: ev.s, project, name: inherit ? lastProject.name : ev.n, start: ev.t, end: ev.t, prompts: [], turns: [], live: false };
         }
         if (ev.n && !inherit) block.name = ev.n;
-        block.prompts.push({ t: ev.t, text: ev.x || '' });
-        turn = { t: ev.t, text: ev.x || '', last: ev.t, end: ev.t, live: false };
+        const text = auto ? '' : ev.x || '';
+        if (!auto) block.prompts.push({ t: ev.t, text });
+        turn = { t: ev.t, text, auto, last: ev.t, end: ev.t, live: false, files: [] };
         block.turns.push(turn);
         break;
       }
       case 'beat':
+        resume(ev);
+        if (turn && ev.f && !turn.files.includes(ev.f) && turn.files.length < 12) turn.files.push(ev.f);
         if (turn && ev.t >= turn.last) {
           turn.last = ev.t;
           block.end = Math.max(block.end, ev.t);
         }
         break;
+      case 'wait':
+        if (turn && ev.t >= turn.last) {
+          turn.waitAt ??= ev.t;
+          turn.last = ev.t;
+          block.end = Math.max(block.end, ev.t);
+        }
+        break;
       case 'stop':
-        if (turn) closeTurn(Math.max(ev.t, turn.last));
+        resume(ev);
+        if (turn) {
+          if (ev.m) turn.reply = ev.m;
+          closeTurn(Math.max(ev.t, turn.last));
+        }
         break;
       case 'end':
         if (turn) closeTurn(turn.last);
@@ -136,6 +177,10 @@ export function deriveSegments(events, { idleMs = DEFAULT_IDLE_MS, now = Date.no
           start,
           end: cut,
           prompt: turn.text,
+          reply: turn.reply || '',
+          files: turn.files || [],
+          auto: Boolean(turn.auto),
+          cont: Boolean(turn.cont),
           promptAt: turn.t,
           blockId: blockId(block.session, Math.max(block.start, startOfLocalDay(start))),
           live: turn.live && cut === end,

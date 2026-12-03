@@ -1,12 +1,21 @@
 import fs from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { resolveDataDir, lockDownDataDir, logError } from '../lib/paths.mjs';
+import path from 'node:path';
+import { resolveDataDir, lockDownDataDir, logError, recentErrors } from '../lib/paths.mjs';
+import { listEventDates, readEvents } from '../lib/events.mjs';
+import { parseDays, saveDaysOff, describeDays } from '../lib/days-off.mjs';
+import { readLink } from '../lib/google/account.mjs';
+import { fmtDuration } from '../lib/time.mjs';
 import { updateState } from '../lib/store.mjs';
 import { buildStatus } from '../lib/report.mjs';
 import { resolveProject } from '../lib/project.mjs';
 import { readState } from '../lib/store.mjs';
 import { pendingSegments, suggestProjectName } from '../lib/review.mjs';
-import { inspectStatusline, installStatusline, syncStatuslineFiles, allowOwnTools } from '../lib/user-settings.mjs';
+import { inspectStatusline, installStatusline, syncStatuslineFiles, allowOwnTools, ownToolsAllowed, removeFromSettings } from '../lib/user-settings.mjs';
+
+class Usage extends Error {}
+const IDLE_MIN = 2;
+const IDLE_MAX = 60;
 
 function parseArgs(argv) {
   const args = { _: [] };
@@ -64,7 +73,86 @@ const commands = {
     const name = args._[1];
     if (!/^[a-z]+$/.test(name || '')) throw new Error('Use: instructions <skill>');
     const text = fs.readFileSync(fileURLToPath(new URL(`../skills/${name}/SKILL.md`, import.meta.url)), 'utf8');
-    return text.replace(/\r\n/g, '\n').replace(/^---[\s\S]*?\n---\n/, '').trim();
+    return text.replace(/\r\n/g, '\n').replace(/^---[\s\S]*?\n---\n/, '').replace(/\$ARGUMENTS/g, '').trim();
+  },
+  settings(dataDir, args) {
+    const [, what, ...rest] = args._;
+    const show = () => {
+      const s = readState(dataDir).settings;
+      return [
+        `Idle gap: ${s.idleMinutes} minutes (a pause longer than this between prompts is not counted)`,
+        `Days off: ${Array.isArray(s.daysOff) ? describeDays(s.daysOff) : 'not set yet (asked at your first /timesheet:submit)'}`,
+        '',
+        'Change with: /timesheet:settings idle 15   or   /timesheet:settings days-off saturday sunday   (days-off none = you work every day)',
+      ].join('\n');
+    };
+    if (!what) return show();
+    if (what === 'idle') {
+      const n = Number(rest[0]);
+      if (!Number.isInteger(n) || n < IDLE_MIN || n > IDLE_MAX) throw new Usage(`The idle gap must be a whole number of minutes from ${IDLE_MIN} to ${IDLE_MAX}.`);
+      updateState(dataDir, (s) => { s.settings.idleMinutes = n; });
+      return `Idle gap set to ${n} minutes. It applies to work not yet submitted and to everything from now on.\n\n${show()}`;
+    }
+    if (what === 'days-off' || what === 'daysoff') {
+      if (!rest.length) throw new Usage('Say which days, for example: days-off saturday sunday (or: days-off none).');
+      let days;
+      try { days = parseDays(rest); } catch (err) { throw new Usage(err.message); }
+      saveDaysOff(dataDir, days);
+      return `Days off saved: ${describeDays(days)}. Sheet colours update at your next submit.\n\n${show()}`;
+    }
+    throw new Usage('Use: settings, settings idle <minutes>, or settings days-off <days>');
+  },
+  doctor(dataDir) {
+    const now = Date.now();
+    const state = readState(dataDir);
+    const out = [];
+    const line = (ok, text) => out.push(`${ok ? '✓' : '✗'} ${text}`);
+    const major = Number(process.versions.node.split('.')[0]);
+    line(major >= 18, `Node.js ${process.versions.node}${major >= 18 ? '' : ' (version 18 or later is needed: update Node.js)'}`);
+    line(state.tracking, state.tracking ? 'Tracking is on' : 'Tracking is off (run /timesheet:start)');
+    const dates = listEventDates(dataDir);
+    const last = dates.length ? readEvents(dataDir, dates.slice(-1)).reduce((m, e) => Math.max(m, e.t), 0) : 0;
+    if (last) line(true, `Last activity recorded ${fmtDuration(now - last)} ago`);
+    else if (state.tracking) out.push('• No activity recorded yet. If you have sent prompts since /timesheet:start, the hooks are not running: restart Claude Code, and check the plugin is enabled in /plugin.');
+    try {
+      const sl = inspectStatusline(dataDir);
+      const file = fs.existsSync(path.join(dataDir, 'bin', 'statusline.mjs'));
+      if (sl.kind === 'ours') line(file, file ? 'Status line is installed' : 'Status line points at a missing file (run /timesheet:start to repair it)');
+      else line(false, `Status line does not show Timesheet (${sl.kind === 'none' ? 'none is set' : 'another status line is set'}; run /timesheet:start to add it)`);
+      line(ownToolsAllowed(), ownToolsAllowed() ? "Timesheet's own tools are allowed" : "Timesheet's own tools are not pre-allowed, so reviews ask for permission on each step (run /timesheet:start to allow them)");
+    } catch (err) {
+      line(false, err.message);
+    }
+    const link = readLink(dataDir);
+    line(Boolean(link?.email), link?.email ? `Google account linked: ${link.email}` : 'Google is not connected (run /timesheet:login)');
+    if (fs.existsSync(path.join(dataDir, 'submit-journal.json'))) line(false, 'An earlier submit was interrupted. Run /timesheet:submit: it checks the sheet first, so nothing is duplicated.');
+    if (fs.existsSync(path.join(dataDir, 'review.json'))) out.push('• An unfinished review is saved; /timesheet:submit continues it.');
+    const errs = recentErrors(dataDir, now - 7 * 24 * 3600000);
+    if (!errs.length) line(true, 'No problems logged in the last 7 days');
+    else {
+      line(false, `${errs.length} problem${errs.length === 1 ? '' : 's'} logged in the last 7 days. Latest:`);
+      for (const e of errs.slice(-3)) out.push(`    ${new Date(e.at).toLocaleString()} [${e.where}] ${e.message}`);
+      out.push(`    Full log: ${path.join(dataDir, 'errors.log')}`);
+    }
+    return out.join('\n');
+  },
+  uninstall(dataDir) {
+    const pending = pendingSegments(dataDir).filter((s) => !/^\s*\/timesheet:/.test(s.prompt || ''));
+    const ms = pending.reduce((a, s) => a + (s.end - s.start), 0);
+    const done = removeFromSettings(dataDir);
+    updateState(dataDir, (s) => { s.tracking = false; });
+    return [
+      ...(done.length ? done : ['Settings: nothing of Timesheet was left in your Claude Code settings.']),
+      'Tracking is off.',
+      '',
+      pending.length
+        ? `Not submitted yet: ${fmtDuration(ms)} of tracked work on ${new Set(pending.map((s) => s.date)).size} day(s). Removing the plugin deletes it. Run /timesheet:submit first if you want it in your timesheet.`
+        : 'All tracked work has been submitted; nothing will be lost.',
+      'Timesheets already in your Google Drive stay there.',
+      '',
+      'To finish, run: /plugin uninstall timesheet@claude-timesheet',
+      'Changed your mind? Run /timesheet:start to turn everything back on.',
+    ].join('\n');
   },
   statusline(dataDir, args) {
     const mode = args._[1];
@@ -110,7 +198,7 @@ try {
   if (!commands[name]) throw new Error(`Unknown command: ${name || '(none)'}`);
   process.stdout.write(commands[name](dataDir, args) + '\n');
 } catch (err) {
-  if (dataDir) logError(dataDir, `cli ${name}`, err);
-  process.stdout.write(`Timesheet error: ${err.message}\n`);
+  if (dataDir && !(err instanceof Usage)) logError(dataDir, `cli ${name}`, err);
+  process.stdout.write(err instanceof Usage ? `${err.message}\n` : `Timesheet error: ${err.message}\n`);
   process.exitCode = 1;
 }

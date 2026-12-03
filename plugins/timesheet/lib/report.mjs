@@ -1,4 +1,5 @@
 import { describeDays } from './days-off.mjs';
+import { recentErrors } from './paths.mjs';
 import { readState } from './store.mjs';
 import { pendingSegments, projectAliases, resolveAlias } from './review.mjs';
 import { readLink } from './google/account.mjs';
@@ -96,5 +97,7 @@ export function buildStatus(dataDir, { now = Date.now(), cwd = process.cwd() } =
     const earlier = pending.filter((g) => g.date !== today);
     for (const g of earlier) lines.push(`  ${formatDate(g.date)}  ${g.name}  ${fmtDuration(g.ms)}`);
   }
+  const problems = recentErrors(dataDir, now - 24 * 3600000).length;
+  if (problems) lines.push('', `⚠ ${problems} problem${problems === 1 ? '' : 's'} logged in the last day. Run /timesheet:doctor to see ${problems === 1 ? 'it' : 'them'}.`);
   return lines.join('\n');
 }

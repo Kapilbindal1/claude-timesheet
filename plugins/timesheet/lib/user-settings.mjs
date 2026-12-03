@@ -73,6 +73,37 @@ export function installStatusline(dataDir, mode) {
 
 export const OWN_TOOLS_RULE = 'mcp__plugin_timesheet_timesheet__*';
 
+export function ownToolsAllowed() {
+  const allow = readSettings().permissions?.allow;
+  return Array.isArray(allow) && allow.includes(OWN_TOOLS_RULE);
+}
+
+// Undoes what /timesheet:start changed in the user's settings: the status line goes back to what it
+// was before (or is removed), and the permission rule for the plugin's own tools is taken out.
+export function removeFromSettings(dataDir) {
+  const settings = readSettings();
+  const done = [];
+  if (settings.statusLine?.command === ourCommand(dataDir)) {
+    let meta = {};
+    try { meta = JSON.parse(fs.readFileSync(path.join(dataDir, 'statusline.json'), 'utf8')) || {}; } catch {}
+    if (meta.previous?.command) {
+      settings.statusLine = meta.previous;
+      done.push('Status line: your earlier status line is back.');
+    } else {
+      delete settings.statusLine;
+      done.push('Status line: the Timesheet indicator is removed.');
+    }
+    try { fs.unlinkSync(path.join(dataDir, 'statusline.json')); } catch {}
+  }
+  const allow = settings.permissions?.allow;
+  if (Array.isArray(allow) && allow.includes(OWN_TOOLS_RULE)) {
+    settings.permissions.allow = allow.filter((r) => r !== OWN_TOOLS_RULE);
+    done.push("Permissions: the rule that allowed Timesheet's own tools is removed.");
+  }
+  if (done.length) writeJsonAtomic(settingsPath(), settings);
+  return done;
+}
+
 export function allowOwnTools() {
   const settings = readSettings();
   settings.permissions ||= {};

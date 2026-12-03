@@ -73,6 +73,11 @@ export async function submitReview(dataDir, { fetchImpl = fetch, now = Date.now(
   const draft = readDraft(dataDir);
   if (!draft || !draft.classified) throw new ReviewError('No review is ready. Run /timesheet:submit to start one.');
 
+  const unsure = buildRows(draft).filter((r) => r.personal).map((r) => r.n);
+  if (unsure.length) {
+    throw new ReviewError(`Not submitted: row${unsure.length === 1 ? '' : 's'} ${unsure.join(', ')} look${unsure.length === 1 ? 's' : ''} personal and the user has not said what to do. Ask whether to drop or keep ${unsure.length === 1 ? 'it' : 'them'}, apply the answer with review_edit (drop, or keep), then submit again.`);
+  }
+
   const api = makeApi(dataDir, fetchImpl);
   if (readJournal(dataDir)) await recoverEarlierSubmit(dataDir, fetchImpl);
   const already = readSubmitted(dataDir).segments;

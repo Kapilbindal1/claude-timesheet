@@ -25,14 +25,14 @@
   <h2>1. Data stored on your computer</h2>
   <p>While tracking is on, Timesheet keeps these in the plugin's data folder, readable only by your user account:</p>
   <ul>
-    <li><b>Activity logs:</b> timestamps of your Claude Code activity, session and project identifiers (the git remote, repository root or folder name), and the first 2,000 characters of each prompt, used only to name the work.</li>
+    <li><b>Activity logs:</b> timestamps of your Claude Code activity, session and project identifiers (the git remote, repository root or folder name), the first 2,000 characters of each prompt, the first 600 characters of Claude's final reply to it (with secrets removed), and the names of files Claude edited. These are used only to name the work. File contents, commands and tool results are not stored.</li>
     <li><b>Settings:</b> project names, ignored projects, usual days off, holiday or leave notes, and which entries have been submitted.</li>
     <li><b>Google sign-in:</b> your Google refresh token, kept in the macOS Keychain, the Linux keyring or Windows DPAPI encryption, or a file only your user can read if none is available. Also your Google account name and email address, so Timesheet can show which account is connected and name your timesheet folder.</li>
   </ul>
   <p>Activity logs are deleted automatically after 30 days once all the work in them has been submitted. Unsubmitted work is never deleted automatically.</p>
 
   <h2>2. Data processed by Claude</h2>
-  <p>When you run <code>/timesheet:submit</code>, Claude Code reads your stored prompts to group your work into features and write short titles and descriptions. Secrets such as API keys, tokens, passwords, private keys and credentials in URLs are removed first. This happens inside your own Claude Code session, under your agreement with Anthropic. Timesheet does not send it to any other service.</p>
+  <p>When you run <code>/timesheet:submit</code>, Claude Code reads your stored prompts, the start of its replies and the edited file names to group your work into features and write short titles and descriptions. Secrets such as API keys, tokens, passwords, private keys and credentials in URLs are removed first. This happens inside your own Claude Code session, under your agreement with Anthropic. Timesheet does not send it to any other service.</p>
 
   <h2>3. Google user data</h2>
   <h3>What Timesheet accesses</h3>

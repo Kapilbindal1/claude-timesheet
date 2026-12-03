@@ -1,7 +1,7 @@
 {
   "name": "timesheet",
   "displayName": "Timesheet",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Tracks time per project and feature, then lets you review and submit it to Google Sheets",
   "icon": "./assets/icon.png",
   "author": {

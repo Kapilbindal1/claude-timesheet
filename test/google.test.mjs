@@ -5,7 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { FakeGoogle } from './fake-google.mjs';
 import { updateState, readSubmitted, readDraft } from '../plugins/timesheet/lib/store.mjs';
-import { startReview, tableFor, editReview, buildRows, suggestProjectName } from '../plugins/timesheet/lib/review.mjs';
+import { startReview, tableFor, editReview, buildRows, suggestProjectName, classifierInput, saveClassification } from '../plugins/timesheet/lib/review.mjs';
 import { completeLogin, readLink, resetTokenCache, logout } from '../plugins/timesheet/lib/google/account.mjs';
 import { submitReview, recoverEarlierSubmit, segmentsAwaitingConfirmation } from '../plugins/timesheet/lib/submit.mjs';
 import { saveDaysOff, saveDayLabels } from '../plugins/timesheet/lib/days-off.mjs';
@@ -277,6 +277,27 @@ test('project names: confirmed in the review, saved on submit; renaming later re
   assert.equal(tab(g, 'Acme Storefront', 'Dec 2026'), undefined);
   assert.equal(work(tab(g, 'Storefront', 'Dec 2026')).length, 2);
   assert.deepEqual(file(g, 'Timesheet – December 2026').sheets.map((s) => s.title), ['Summary', 'Storefront']);
+});
+
+test('a new folder joined to an existing project: its work goes into that tab now and in later reviews', async () => {
+  const g = new FakeGoogle();
+  const d = machine(turn('s1', 'acme', day(1, 9), 60, 'Tax work'));
+  await login(d, g);
+  await review(d, g);
+  addWork(d, turn('s2', 'shop-web', day(2, 9), 10, 'Tax label'));
+  startReview(d, day(5, 12));
+  const input = classifierInput(d, day(5, 12));
+  const fid = input.otherProjects[0].features[0].id;
+  saveClassification(d, { projects: [{ project: 'shop-web', features: [{ feature: 'new', title: 'Tax label', description: 'x', confidence: 'high', segments: input.projects[0].segments.map((s) => s.id), belongsTo: 'acme', partOf: fid }] }] }, day(5, 12));
+  tableFor(d);
+  editReview(d, { action: 'join' });
+  resetTokenCache();
+  await submitReview(d, { fetchImpl: g.fetch, now: day(5, 12) });
+  assert.deepEqual(file(g, 'Timesheet – December 2026').sheets.map((s) => s.title), ['Summary', 'Acme']);
+  addWork(d, turn('s3', 'shop-web', day(3, 9), 30, 'More label work'));
+  startReview(d, day(5, 12));
+  assert.doesNotMatch(tableFor(d), /New project|Looks like part/);
+  assert.deepEqual(buildRows(readDraft(d)).map((r) => r.projectName), ['Acme']);
 });
 
 test('days off: colour rules on every project tab and the Summary, kept in sync, not rewritten when unchanged', async () => {

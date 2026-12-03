@@ -26,7 +26,7 @@ async function googleStatus(d) {
   }
 }
 
-const VERSION = '0.1.0';
+const VERSION = '0.2.0';
 const FALLBACK_PROTOCOL = '2025-06-18';
 
 const str = (description) => ({ type: 'string', description });
@@ -35,9 +35,17 @@ const num = (description) => ({ type: 'number', description });
 const TOOLS = [
   {
     name: 'review_start',
-    description: 'Start a timesheet review: collects all work not yet submitted (any day) into a fresh draft. Returns how much there is. Call first in /timesheet:submit.',
-    inputSchema: { type: 'object', properties: {} },
-    run: async (d) => {
+    description: 'Start a timesheet review: collects all work not yet submitted (any day). An unfinished earlier review is continued with its edits kept, unless fresh is true. Call first in /timesheet:submit.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        fresh: { type: 'boolean', description: 'true only when the user asks to start over and throw away their unfinished review edits' },
+        from: str('Optional: review only work from this day on (YYYY-MM-DD). Use with to when the user asks for only today, yesterday, one day or a range.'),
+        to: str('Optional: review only work up to this day (YYYY-MM-DD).'),
+        narrow: { type: 'boolean', description: 'true only after the user agreed to review fewer days than their unfinished review and lose the changes made on the other days' },
+      },
+    },
+    run: async (d, a = {}) => {
       let note = '';
       try {
         const n = await recoverEarlierSubmit(d);
@@ -45,21 +53,44 @@ const TOOLS = [
       } catch {
         if (segmentsAwaitingConfirmation(d).size) note = 'Some work from an earlier interrupted submit is left out until Google can be reached to check it. ';
       }
-      const r = startReview(d, Date.now(), segmentsAwaitingConfirmation(d));
-      if (!r.segments) return `${note}Nothing to submit: all tracked work has already been submitted.`;
-      if (!r.segments) return 'Nothing to submit: all tracked work has already been submitted.';
-      return `${note}Review started: ${r.segments} pieces of work across ${r.projects} project${r.projects === 1 ? '' : 's'} and ${r.days} day${r.days === 1 ? '' : 's'}. Next: run the timesheet:feature-classifier agent, then call review_table.`;
+      const day = (v, what) => {
+        if (v === undefined || v === null || v === '') return null;
+        if (!/^\d{4}-\d{2}-\d{2}$/.test(String(v))) throw new ReviewError(`${what} must be a date like 2026-12-04.`);
+        return String(v);
+      };
+      const from = day(a.from, 'from');
+      const to = day(a.to, 'to');
+      if (from && to && from > to) throw new ReviewError('from is after to.');
+      const r = startReview(d, Date.now(), segmentsAwaitingConfirmation(d), { fresh: a.fresh === true, from, to, narrow: a.narrow === true });
+      if (r.blocked) {
+        return `${note}Nothing was changed. The user has an unfinished review with changes on other days (${r.days.join(', ')}). Reviewing only the days asked for would lose those changes. Ask the user: continue the whole unfinished review (call review_start with no from/to), or review only these days and lose the other changes (call again with the same from/to and narrow: true).`;
+      }
+      const rest = r.outside.segments ? ` Work on ${r.outside.days} other day${r.outside.days === 1 ? '' : 's'} is not in this review and stays pending.` : '';
+      if (!r.segments) {
+        return from || to
+          ? `${note}Nothing to submit for those days.${rest}`
+          : `${note}Nothing to submit: all tracked work has already been submitted.`;
+      }
+      note += rest ? `${rest.trim()} ` : '';
+      const what = `${r.segments} pieces of work across ${r.projects} project${r.projects === 1 ? '' : 's'} and ${r.days} day${r.days === 1 ? '' : 's'}`;
+      if (r.resumed) {
+        const next = r.toGroup
+          ? `${r.toGroup} new piece${r.toGroup === 1 ? '' : 's'} since then need grouping. Next: run the timesheet:feature-classifier agent, then call review_table.`
+          : 'Nothing new to group. Next: call review_table (skip the classifier).';
+        return `${note}Continued your unfinished review; your earlier changes are kept (${what}). ${next}`;
+      }
+      return `${note}Review started: ${what}. Next: run the timesheet:feature-classifier agent, then call review_table.`;
     },
   },
   {
     name: 'classifier_input',
-    description: 'For the feature-classifier agent only. Returns the pending work per project (segment ids, times, truncated prompts) and recent features to continue.',
-    inputSchema: { type: 'object', properties: {} },
-    run: (d) => JSON.stringify(classifierInput(d)),
+    description: 'For the feature-classifier agent only. Returns one page of work still to group, per project (segment ids, times, truncated prompts, the start of Claude\'s reply, files edited), each project\'s features to continue, and the other projects. Read every page: page 1, then 2, up to pages.',
+    inputSchema: { type: 'object', properties: { page: num('Page number, from 1') } },
+    run: (d, a = {}) => JSON.stringify(classifierInput(d, Date.now(), { page: a.page })),
   },
   {
     name: 'classifier_save',
-    description: 'For the feature-classifier agent only. Saves the grouping of segments into features.',
+    description: 'For the feature-classifier agent only. Saves the grouping of segments into features. Call once per page; each call adds to what is saved.',
     inputSchema: {
       type: 'object',
       required: ['projects'],
@@ -77,11 +108,16 @@ const TOOLS = [
                   type: 'object',
                   required: ['feature', 'title', 'description', 'confidence', 'segments'],
                   properties: {
-                    feature: str('An id from recentFeatures to continue that feature, or "new"'),
-                    title: str('At most 8 words'),
-                    description: str('1 to 2 sentences on what was done'),
+                    feature: str('A feature id from recentFeatures to continue that feature, or "new"'),
+                    key: str('Optional short label, so partOf of another feature in this call can point at this one'),
+                    title: str('At most 8 words, in English'),
+                    description: str('1 to 2 sentences on what was done, in English'),
                     confidence: { type: 'string', enum: ['high', 'low'] },
                     segments: { type: 'array', items: { type: 'string' }, description: 'Segment ids in this feature' },
+                    belongsTo: str('Optional: id of another project this work clearly belongs to'),
+                    partOf: str('Optional, with belongsTo: the feature of that project this work is part of or most related to (a feature id, or a key from this call)'),
+                    sameWork: { type: 'boolean', description: 'With partOf: true when it is the same piece of work, not just related' },
+                    personal: { type: 'boolean', description: 'true when this is clearly not work (personal questions, private errands)' },
                   },
                 },
               },
@@ -92,7 +128,7 @@ const TOOLS = [
     },
     run: (d, args) => {
       const r = saveClassification(d, args);
-      return `Saved. ${r.accepted} segments grouped${r.fallback ? `, ${r.fallback} left ungrouped and given a default grouping` : ''}.`;
+      return `Saved. ${r.accepted} segments grouped.${r.remaining ? ` ${r.remaining} still to group: save the remaining pages (anything left gets a default grouping).` : ''}`;
     },
   },
   {
@@ -157,33 +193,38 @@ const TOOLS = [
   {
     name: 'review_edit',
     description: [
-      'Applies one edit to the review draft and returns the updated table. Actions:',
+      'Applies edits to the review draft and returns the updated table. Pass one edit ({action, ...}), or several as {edits: [{action, ...}, ...]}: they are applied together as one change (one undo), and if one fails nothing changes. Row numbers always mean the table shown before the call. Actions:',
       'set_time {row, minutes}: logged time for that row.',
       'rename {row, title}: rename the feature.',
       'describe {row, description}: replace the description.',
-      'merge {rows}: merge rows into the first one listed (same project only).',
+      'merge {rows}: merge rows into the first one listed (same project only; rows on other days keep their day and share the title).',
       'split {row, groups:[{pieces, title?, description?}]}: split a row by its piece numbers from review_row; the first group keeps the original feature.',
       'move {row, project, new_project?}: move a row to another project. For a project that does not exist yet, first ask the user, then pass new_project: true.',
+      'join {rows?}: accept the "Looks like part of another project" suggestions (all, or only these rows). Small work goes into the related feature.',
+      'keep_apart {rows?}: reject those suggestions (all, or only these rows).',
+      'keep {rows?}: keep rows marked as looking personal (clears the mark).',
+      'keep {date}: keep the logged time of a day with parallel sessions as it is (the question is not asked again).',
+      'scale_day {date, minutes}: set the total logged time of one day; its rows share it by their size, in 15-minute steps. For days where parallel sessions logged more than the clock time.',
       'add {project, date, minutes, title, description?, new_project?}: add work done outside Claude Code (meetings, calls, research). date is YYYY-MM-DD.',
       'rename_project {project, name}: set the project name used as its sheet tab (project = current name; or give row instead).',
       'move_date {row, date}: move a row to another day (date as YYYY-MM-DD), e.g. weekend work to Friday. Time is unchanged.',
       'drop {row}: leave this row out of the submission.',
-      'undo: revert the last edit.',
+      'undo: revert the last change (on its own).',
     ].join('\n'),
     inputSchema: {
       type: 'object',
-      required: ['action'],
       properties: {
-        action: { type: 'string', enum: ['set_time', 'rename', 'describe', 'merge', 'split', 'move', 'add', 'move_date', 'rename_project', 'drop', 'undo'] },
+        edits: { type: 'array', items: { type: 'object' }, description: 'Several edits, each {action, ...} with the fields below' },
+        action: { type: 'string', enum: ['set_time', 'rename', 'describe', 'merge', 'split', 'move', 'join', 'keep_apart', 'keep', 'scale_day', 'add', 'move_date', 'rename_project', 'drop', 'undo'] },
         row: num('Row number'),
-        rows: { type: 'array', items: { type: 'number' }, description: 'For merge: target row first' },
-        minutes: num('For set_time and add'),
+        rows: { type: 'array', items: { type: 'number' }, description: 'For merge (target row first), join, keep_apart and keep' },
+        minutes: num('For set_time and add; for scale_day the total for the day'),
         new_project: { type: 'boolean', description: 'For move and add: true only after the user agreed to create a new project' },
         title: str('For rename and add'),
         description: str('For describe and add'),
         project: str('For move: target project name. For rename_project: the project to rename'),
         name: str('For rename_project: the new project name'),
-        date: str('For move_date and add: the day, YYYY-MM-DD'),
+        date: str('For move_date, add, scale_day and keep (parallel sessions): the day, YYYY-MM-DD'),
         groups: {
           type: 'array',
           items: {
