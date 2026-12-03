@@ -75,7 +75,7 @@ export async function submitReview(dataDir, { fetchImpl = fetch, now = Date.now(
 
   const unsure = buildRows(draft).filter((r) => r.personal).map((r) => r.n);
   if (unsure.length) {
-    throw new ReviewError(`Not submitted: row${unsure.length === 1 ? '' : 's'} ${unsure.join(', ')} look${unsure.length === 1 ? 's' : ''} personal and the user has not said what to do. Ask whether to drop or keep ${unsure.length === 1 ? 'it' : 'them'}, apply the answer with review_edit (drop, or keep), then submit again.`);
+    throw new ReviewError(`Not submitted: row${unsure.length === 1 ? '' : 's'} ${unsure.join(', ')} ${unsure.length === 1 ? 'is' : 'are'} held back (looks personal or unclear) and the user has not said what to do. Ask whether to publish ${unsure.length === 1 ? 'it' : 'them'} or leave ${unsure.length === 1 ? 'it' : 'them'} out, apply the answer with review_edit (keep, or drop), then submit again.`);
   }
 
   const api = makeApi(dataDir, fetchImpl);
@@ -119,7 +119,8 @@ export async function submitReview(dataDir, { fetchImpl = fetch, now = Date.now(
     const key = `${r.project}|${monthOf(r.date)}`;
     const t = targets.get(key);
     const base = `${r.featureId}-${r.date}-`;
-    const seqs = [...submitted.entries, ...readModel(t.values).map((x) => x.id)]
+    const inSheet = readModel(t.values).map((x) => x.id);
+    const seqs = [...submitted.entries, ...inSheet]
       .filter((id) => id.startsWith(base))
       .map((id) => Number(id.slice(base.length)))
       .filter(Number.isFinite);
@@ -134,6 +135,8 @@ export async function submitReview(dataDir, { fetchImpl = fetch, now = Date.now(
       description: r.description || '',
       realHours: hours(r.realMs),
       loggedHours: Math.round((r.logMinutes / 60) * 100) / 100,
+      grow: inSheet.some((id) => id.startsWith(base)),
+      fixedLog: draft.overrides[r.key] !== undefined,
       segments: r.segments.map((s) => ({ id: s.id, end: s.end })),
     };
   });
@@ -180,6 +183,8 @@ export async function submitReview(dataDir, { fetchImpl = fetch, now = Date.now(
     try { fs.unlinkSync(path.join(dataDir, 'review.json')); } catch {}
   }
 
+  const settled = readSubmitted(dataDir).segments;
+  updateState(dataDir, (st) => { for (const id of Object.keys(st.parked)) if (settled[id]) delete st.parked[id]; });
   try { refreshReviewFlag(dataDir, Date.now(), { force: true }); } catch {}
   if (!failure) try { purgeOldLogs(dataDir, Date.now(), { force: true }); } catch {}
   const months = new Set([...entries.map((e) => monthOf(e.date)), ...(state.labelsPending || []).map(monthOf)]);
@@ -189,6 +194,7 @@ export async function submitReview(dataDir, { fetchImpl = fetch, now = Date.now(
 
   const done = new Set(readSubmitted(dataDir).entries);
   return {
+    rows: rows.filter((r, i) => done.has(entries[i].entryId)).map((r) => ({ date: r.date, project: r.projectName, title: r.title, minutes: r.logMinutes })),
     written,
     total: entries.length,
     hours: entries.filter((e) => done.has(e.entryId)).reduce((a, e) => a + e.loggedHours, 0),
@@ -209,15 +215,16 @@ export async function finishSheets(dataDir, api, folder, months) {
     const sheet = await ensureMonthFile(dataDir, api, folder, month, { create: false });
     if (!sheet) continue;
     const rules = new Map();
-    for (const tab of sheet.tabs.filter((t) => t.project)) {
+    const projectTabs = sheet.tabs.filter((t) => t.project);
+    for (const tab of projectTabs) {
       if (months.has(month)) {
         const ops = planMonth(await api.monthRows(sheet.id, tab.title), [], labelsFor(labels, month));
         if (ops.length) await api.applyMonthOps(sheet.id, tab.sheetId, ops);
       }
-      rules.set(tab.sheetId, monthTabRules(tab.sheetId, daysOff));
     }
     const notes = Object.fromEntries(labelsFor(labels, month).map((l) => [l.date, labelText(l)]));
     const cols = await api.writeSummary(sheet, month, notes);
+    for (const tab of projectTabs) rules.set(tab.sheetId, monthTabRules(tab.sheetId, daysOff, { title: sheet.summary.title, columnCount: cols }));
     rules.set(sheet.summary.sheetId, overviewRules(sheet.summary.sheetId, daysOff, cols));
     await api.syncRules(sheet.id, rules);
   }

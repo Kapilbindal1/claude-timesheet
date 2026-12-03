@@ -2,7 +2,7 @@
 
 # Timesheet for Claude Code
 
-A Claude Code plugin that tracks the time you spend working with Claude, per project and per feature, and writes it to a timesheet in your own Google Drive after you review it.
+A Claude Code plugin that tracks the time you spend working with Claude, per project and per feature, and writes it to a timesheet in your own Google Drive, automatically every 24 hours.
 
 ```
 /plugin marketplace add Kapilbindal1/claude-timesheet

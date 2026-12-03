@@ -58,14 +58,16 @@ test('acceptance 4: one feature across two sessions is one row; two tasks in a s
   assert.equal(rows.length, 2);
   const csv = rows.find((r) => r.title === 'CSV export for reports');
   assert.equal(csv.realMs, 50 * MIN);
-  assert.equal(csv.logMinutes, 45);
+  assert.equal(csv.logMinutes, 60);
 });
 
-test('rounding: nearest 15 minutes, minimum 15', () => {
-  const d = dataWith([...turn('s1', 'app', day(2, 9), 3, 'Quick fix'), ...turn('s2', 'app', day(2, 11), 38, 'Bigger task')]);
+test('rounding: logged time is real time rounded up to the next 15 minutes, never less', () => {
+  const d = dataWith([...turn('s1', 'app', day(2, 9), 3, 'Quick fix'), ...turn('s2', 'app', day(2, 11), 31, 'Bigger task'), ...turn('s3', 'app', day(2, 14), 60, 'Exact hour')]);
   startReview(d, NOW);
   tableFor(d);
-  assert.deepEqual(buildRows(readDraft(d)).map((r) => r.logMinutes).sort((a, b) => a - b), [15, 45]);
+  const rows = buildRows(readDraft(d));
+  assert.deepEqual(rows.map((r) => r.logMinutes).sort((a, b) => a - b), [15, 45, 60]);
+  assert.ok(rows.every((r) => r.logMinutes * MIN >= r.realMs));
 });
 
 test('acceptance 8: earlier unsubmitted days appear under their own date', () => {
@@ -149,7 +151,8 @@ test('projects with the same name are one project; renaming one place keeps it a
   startReview(d, NOW);
   assert.equal(classifierInput(d, NOW).projects.length, 1);
   const table = tableFor(d);
-  assert.match(table, /share one tab/);
+  assert.match(table, /New project tab: Web\./);
+  assert.doesNotMatch(table, /confirm|\?/);
   assert.deepEqual([...new Set(buildRows(readDraft(d)).map((r) => r.project))], ['github.com/acme/web']);
   editReview(d, { action: 'rename_project', project: '/Users/me/web', name: 'Old Web' });
   const rows = buildRows(readDraft(d));
@@ -240,7 +243,9 @@ test('table flags real time above wall-clock when sessions overlap', () => {
   startReview(d, NOW);
   const table = tableFor(d);
   assert.match(table, /real 2h 00m/);
-  assert.match(table, /more than the 1h 30m you actually worked/);
+  assert.match(table, /Sessions ran in parallel this day: 1h 30m by the clock/);
+  assert.match(table, /log 2h 00m/);
+  assert.doesNotMatch(table, /\?/);
 });
 
 test('redaction', () => {
@@ -290,7 +295,7 @@ test('days off: parsed from plain names', async () => {
   assert.throws(() => parseDays(['funday']), /not a day/);
 });
 
-test('days off: asked once, weekend rows flagged, and a row can move to another day', async () => {
+test('days off: Saturday and Sunday unless changed, never asked, and a row can move to another day', async () => {
   const { saveDaysOff } = await import('../plugins/timesheet/lib/days-off.mjs');
   const d = dataWith([
     ...turn('s1', 'app', nov(27, 9), 30, 'Build export'),
@@ -300,13 +305,12 @@ test('days off: asked once, weekend rows flagged, and a row can move to another 
   const input = classifierInput(d, nov(30, 12));
   const ids = input.projects[0].segments.map((s) => s.id);
   saveClassification(d, { projects: [{ features: [{ feature: 'new', title: 'CSV export', description: 'Export.', confidence: 'high', segments: ids }] }] }, nov(30, 12));
-  assert.match(tableFor(d), /days off are not set/);
-
-  saveDaysOff(d, [6, 0]);
   const table = tableFor(d);
   assert.match(table, /Sat, 28 Nov 2026\*\* · day off/);
-  assert.match(table, /Work on a day off:\*\* row 2\./);
-  assert.doesNotMatch(table, /not set/);
+  assert.doesNotMatch(table, /not set|Work on a day off|No work recorded|\?/);
+  saveDaysOff(d, []);
+  assert.doesNotMatch(tableFor(d), /day off/);
+  saveDaysOff(d, [6, 0]);
 
   assert.throws(() => editReview(d, { action: 'move_date', row: 2, date: '2099-01-01' }), /future/);
   assert.throws(() => editReview(d, { action: 'move_date', row: 2, date: 'friday' }), /as a date/);
@@ -335,38 +339,28 @@ test('add work done outside Claude Code; a new project needs the user to agree f
   assert.throws(() => editReview(d, { action: 'move', row: 1, project: 'Client Meetings' }), /isn't a project yet/);
   assert.throws(() => editReview(d, { action: 'add', project: 'App', date: '2099-01-01', minutes: 30, title: 'Later' }), /future/);
   editReview(d, { action: 'add', project: 'Client Meetings', new_project: true, date: '2026-11-26', minutes: 30, title: 'Call' });
-  assert.match(tableFor(d), /\| Client Meetings \| added in this review \|/);
+  assert.match(tableFor(d), /New project tabs: .*Client Meetings/);
   editReview(d, { action: 'undo' });
   rows = buildRows(readDraft(d));
   assert.equal(rows.some((r) => r.title === 'Call'), false);
 });
 
-test('weekdays with no work are asked about once; days off are not', async () => {
-  const { saveDaysOff, saveDayLabels } = await import('../plugins/timesheet/lib/days-off.mjs');
-  const today = localDate(Date.now());
-  const [y, m, dd] = today.split('-').map(Number);
-  const back = (n, h = 10) => new Date(y, m - 1, dd - n, h).getTime();
-  const d = dataWith([...turn('s1', 'app', back(9), 30, 'Old task'), ...turn('s1', 'app', back(1), 30, 'Recent task')]);
-  saveDaysOff(d, []);
-  startReview(d, Date.now());
-  const quiet = tableFor(d).match(/No work recorded on:\*\* ([^.]+)\./)[1].split('; ');
-  assert.equal(quiet.length, 7);
-  saveDaysOff(d, [0, 1, 2, 3, 4, 5, 6]);
-  assert.doesNotMatch(tableFor(d), /No work recorded/);
-  saveDaysOff(d, []);
-  const dates = Array.from({ length: 7 }, (_, i) => localDate(back(8 - i)));
-  saveDayLabels(d, dates.map((date, i) => ({ date, kind: i === 0 ? 'leave' : 'none' })));
-  assert.doesNotMatch(tableFor(d), /No work recorded/);
-});
-
-test('status line flag: review needed when finished days have unsubmitted work', async () => {
+test('status line flag: with automatic submit on, only held-back work needs a review; with it off, unsubmitted finished days do', async () => {
   const { refreshReviewFlag } = await import('../plugins/timesheet/lib/review-flag.mjs');
   const now = Date.now();
   const d = dataWith(turn('s1', 'app', now - 26 * 3600000, 30, 'Yesterday work'));
-  assert.equal(refreshReviewFlag(d, now).needed, true);
+  assert.equal(refreshReviewFlag(d, now).needed, false);
+  updateState(d, (s) => { s.parked.s_x = { at: now }; });
+  assert.equal(refreshReviewFlag(d, now, { force: true }).needed, true);
+
+  const manual = dataWith(turn('s1', 'app', now - 26 * 3600000, 30, 'Yesterday work'));
+  updateState(manual, (s) => { s.settings.autoHours = 0; });
+  assert.equal(refreshReviewFlag(manual, now).needed, true);
   const fresh = dataWith(turn('s1', 'app', now - 40 * MIN, 10, 'Today work'));
+  updateState(fresh, (s) => { s.settings.autoHours = 0; });
   assert.equal(refreshReviewFlag(fresh, now).needed, false);
   const own = dataWith(turn('s1', 'app', now - 26 * 3600000, 2, '/timesheet:status'));
+  updateState(own, (s) => { s.settings.autoHours = 0; });
   assert.equal(refreshReviewFlag(own, now).needed, false);
 });
 
@@ -457,7 +451,7 @@ test('a review can be limited to some days; the rest stays pending', () => {
   assert.equal(startReview(d, NOW).segments, 2);
 });
 
-test('parallel sessions: the table asks, scale_day shares the day total, keep stops the question', () => {
+test('parallel sessions: each session is counted and nothing is asked; scale_day can still share a day total', () => {
   const d = dataWith([
     ...turn('s1', 'app', day(2, 9), 120, 'Build the report page'),
     ...turn('s2', 'app', day(2, 9), 60, 'Fix the login test'),
@@ -468,12 +462,10 @@ test('parallel sessions: the table asks, scale_day shares the day total, keep st
     { feature: 'new', title: 'Report page', description: 'Built it.', confidence: 'high', segments: [ids[0]] },
     { feature: 'new', title: 'Login test', description: 'Fixed it.', confidence: 'high', segments: [ids[1]] },
   ] }] }, NOW);
-  assert.match(tableFor(d), /Parallel sessions on Wed, 2 Dec 2026:\*\* 3h 00m would be logged, but the day's work spans 2h 00m/);
-  const kept = editReview(d, { action: 'keep', date: '2026-12-02' });
-  assert.doesNotMatch(kept, /Parallel sessions on/);
-  editReview(d, { action: 'undo' });
-  const scaled = editReview(d, { action: 'scale_day', date: '2026-12-02', minutes: 120 });
-  assert.doesNotMatch(scaled, /Parallel sessions on/);
+  const table = tableFor(d);
+  assert.match(table, /Day total: real 3h 00m · log 3h 00m/);
+  assert.doesNotMatch(table, /\?/);
+  editReview(d, { action: 'scale_day', date: '2026-12-02', minutes: 120 });
   assert.deepEqual(buildRows(readDraft(d)).map((r) => r.logMinutes).sort((a, b) => a - b), [45, 75]);
   assert.throws(() => editReview(d, { action: 'scale_day', date: '2026-12-02', minutes: 15 }), /between/);
 });
@@ -495,7 +487,7 @@ test('reviewing fewer days than an unfinished review asks first, and changes not
   assert.equal(startReview(d, NOW, new Set(), { ...scope, narrow: true }).segments, 1);
 });
 
-test('a row that looks personal blocks the submit until the user keeps or drops it', async () => {
+test('a held-back row blocks the submit until the user publishes it or leaves it out', async () => {
   const { submitReview } = await import('../plugins/timesheet/lib/submit.mjs');
   const d = dataWith([...turn('s1', 'app', day(2, 9), 20, 'Fix login'), ...turn('s2', 'app', day(2, 14), 20, 'Find a restaurant')]);
   startReview(d, NOW);
@@ -505,7 +497,7 @@ test('a row that looks personal blocks the submit until the user keeps or drops 
     { feature: 'new', title: 'Restaurant search', description: 'Looked for one.', confidence: 'high', segments: [ids[1]], personal: true },
   ] }] }, NOW);
   const fetchImpl = () => { throw new Error('Google must not be called'); };
-  await assert.rejects(submitReview(d, { fetchImpl }), /row 2 looks personal/);
+  await assert.rejects(submitReview(d, { fetchImpl }), /row 2 is held back/);
   editReview(d, { action: 'drop', row: 2 });
-  await assert.rejects(submitReview(d, { fetchImpl }), (err) => !/personal/.test(err.message));
+  await assert.rejects(submitReview(d, { fetchImpl }), (err) => !/held back/.test(err.message));
 });

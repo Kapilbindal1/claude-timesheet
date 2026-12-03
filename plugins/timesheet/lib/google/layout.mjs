@@ -1,8 +1,8 @@
 // Month-tab layout for a project timesheet:
 //   row 1: headers, row 2: month total, then one row per day of the month.
 // Work fills the empty row of its day; more work on the same day gets new rows just below.
-// Holiday or leave fills the empty row of its day with a label. Rows that already hold
-// anything (work, labels, or text typed by hand) are never changed.
+// Later work on a feature that already has a row for that day is added to that row's hours
+// (its title and description stay as they are in the sheet). Other filled rows are never changed.
 
 export const FIRST_ROW = 2;
 export const LABEL_KINDS = { holiday: 'Holiday', leave: 'Leave' };
@@ -36,11 +36,13 @@ export function readModel(values) {
     date: typeof r[0] === 'number' ? fromSerial(r[0]) : null,
     filled: [1, 2, 3, 4, 5].some((i) => r[i] !== undefined && r[i] !== null && String(r[i]) !== ''),
     id: r[5] ? String(r[5]) : '',
+    real: Number(r[3]) || 0,
+    logged: Number(r[4]) || 0,
   }));
 }
 
 // entries: [{ date, entryId, ... }], labels: [{ date, kind, note }]
-// Returns ops to apply in order: { op: 'insert', row } | { op: 'entry', row, entry } | { op: 'label', row, label }
+// Returns ops to apply in order: { op: 'insert', row } | { op: 'entry', row, entry } | { op: 'grow', row, entry } | { op: 'label', row, label }
 export function planMonth(values, entries, labels = []) {
   const model = readModel(values);
   const ops = [];
@@ -56,6 +58,19 @@ export function planMonth(values, entries, labels = []) {
 
   for (const entry of [...entries].sort((a, b) => a.date.localeCompare(b.date))) {
     if (present.has(entry.entryId)) continue;
+    const base = entry.entryId.slice(0, entry.entryId.lastIndexOf('-') + 1);
+    const at = entry.grow ? model.findIndex((r) => r.date === entry.date && r.id.startsWith(base)) : -1;
+    if (at >= 0) {
+      const old = model[at];
+      const realHours = round2(old.real + entry.realHours);
+      const loggedHours = entry.fixedLog
+        ? round2(old.logged + entry.loggedHours)
+        : round2(old.logged + Math.max(0, quarterUp(old.real + entry.realHours) - quarterUp(old.real)));
+      model[at] = { ...old, id: entry.entryId, real: realHours, logged: loggedHours };
+      present.add(entry.entryId);
+      ops.push({ op: 'grow', row: FIRST_ROW + at, entry: { ...entry, realHours, loggedHours } });
+      continue;
+    }
     let i = emptyRowOf(entry.date);
     if (i < 0) {
       let after = -1;
@@ -71,5 +86,8 @@ export function planMonth(values, entries, labels = []) {
   }
   return ops;
 }
+
+const round2 = (h) => Math.round(h * 100) / 100;
+const quarterUp = (h) => Math.max(0.25, Math.ceil(Math.round(h * 60) / 15) / 4);
 
 export const isEntryId = (id) => Boolean(id) && !Object.hasOwn(LABEL_KINDS, id);

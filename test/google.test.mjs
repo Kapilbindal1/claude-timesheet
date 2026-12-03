@@ -115,7 +115,7 @@ test('submit: one file per month in the folder, with a Summary and a tab per pro
   assert.equal(summary[1][3], '=SUM(D3:D33)');
 });
 
-test('acceptance 6: running submit twice adds no duplicate rows; later work on the same feature and date gets the next sequence', async () => {
+test('acceptance 6: running submit twice adds no duplicate rows; later work on the same feature and date is added to its row', async () => {
   const g = new FakeGoogle();
   const d = machine(turn('s1', 'app', day(2, 9), 30, 'Task'));
   await login(d, g);
@@ -134,7 +134,8 @@ test('acceptance 6: running submit twice adds no duplicate rows; later work on t
   fs.writeFileSync(path.join(d, 'review.json'), JSON.stringify(draft));
   resetTokenCache();
   await submitReview(d, { fetchImpl: g.fetch, now: day(5, 12) });
-  assert.deepEqual(work(tab(g, 'App', 'Dec 2026')).map((r) => r[5]), [`${fid}-2026-12-02-1`, `${fid}-2026-12-02-2`]);
+  assert.deepEqual(work(tab(g, 'App', 'Dec 2026')).map((r) => [r[1], r[3], r[4], r[5]]), [['Task', 0.92, 1, `${fid}-2026-12-02-2`]]);
+  assert.equal(startReview(d, day(5, 12)).segments, 0);
 });
 
 test('acceptance 7: offline submit leaves everything pending and keeps the review', async () => {
@@ -253,15 +254,15 @@ test('project names: a readable name is suggested from the folder or repo', () =
   assert.equal(suggestProjectName('/Users/me/myCoolApp'), 'My Cool App');
 });
 
-test('project names: confirmed in the review, saved on submit; renaming later renames the tab', async () => {
+test('project names: taken from the repo, saved on submit; renaming later renames the tab', async () => {
   const g = new FakeGoogle();
   const d = machine(turn('s1', 'github.com/acme/shop-web', day(1, 9), 30, 'Checkout'));
   await login(d, g);
   startReview(d, day(5, 12));
   const table = tableFor(d);
-  assert.match(table, /New project: confirm the name/);
-  assert.match(table, /\| Shop Web \| github.com\/acme\/shop-web \|/);
-  assert.match(editReview(d, { action: 'rename_project', project: 'Shop Web', name: 'Acme Storefront' }), /\| Acme Storefront \|/);
+  assert.match(table, /New project tab: Shop Web\./);
+  assert.doesNotMatch(table, /confirm/);
+  assert.match(editReview(d, { action: 'rename_project', project: 'Shop Web', name: 'Acme Storefront' }), /New project tab: Acme Storefront\./);
   assert.throws(() => editReview(d, { action: 'rename_project', project: 'Nope', name: 'X' }), /no project called/);
   resetTokenCache();
   await submitReview(d, { fetchImpl: g.fetch, now: day(5, 12) });
@@ -311,6 +312,8 @@ test('days off: colour rules on every project tab and the Summary, kept in sync,
   assert.ok(formulas(t).some((f) => f.includes('WEEKDAY($A3)=7') && f.includes('WEEKDAY($A3)=1')));
   assert.ok(formulas(t).some((f) => f.includes('$F3="holiday"')));
   assert.ok(formulas(tab(g, 'Summary', 'Dec 2026')).some((f) => f.includes('WEEKDAY($A3)=7')));
+  assert.ok(formulas(t).some((f) => f.includes('$A3<TODAY()') && f.includes(`INDIRECT("'Summary'!$C$3:$C")`)));
+  assert.ok(formulas(tab(g, 'Summary', 'Dec 2026')).some((f) => f.includes('$A3<TODAY(),N($C3)=0')));
   const writes = g.ruleWrites;
 
   addWork(d, turn('s1', 'app', day(2, 9), 30, 'More'));
@@ -323,7 +326,7 @@ test('days off: colour rules on every project tab and the Summary, kept in sync,
   const now = formulas(t);
   assert.ok(now.some((f) => f.includes('WEEKDAY($A3)=1')));
   assert.ok(!now.some((f) => f.includes('WEEKDAY($A3)=7')));
-  assert.equal(now.length, 4);
+  assert.equal(now.length, 5);
 });
 
 test('holiday and leave: written as a labelled row in every project tab of that month, and noted in the Summary', async () => {

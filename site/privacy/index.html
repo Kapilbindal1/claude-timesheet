@@ -19,20 +19,20 @@
   <p>This policy covers Timesheet for Claude Code ("Timesheet"), a free, open-source plugin for Claude Code made by Innow8Apps ("we"). It explains what Timesheet collects, where that data goes and what control you have.</p>
 
   <div class="card">
-    <b>In short:</b> Timesheet runs entirely on your computer. We do not run a server, and we never receive your data. Your activity log stays on your computer; your timesheets are written to your own Google Drive, and only when you confirm a submit. There are no analytics, ads or tracking.
+    <b>In short:</b> Timesheet runs entirely on your computer. We do not run a server, and we never receive your data. Your activity log stays on your computer; your timesheets are written only to your own Google Drive, automatically every 24 hours (you can change this or turn it off) and when you run a submit. There are no analytics, ads or tracking.
   </div>
 
   <h2>1. Data stored on your computer</h2>
   <p>While tracking is on, Timesheet keeps these in the plugin's data folder, readable only by your user account:</p>
   <ul>
-    <li><b>Activity logs:</b> timestamps of your Claude Code activity, session and project identifiers (the git remote, repository root or folder name), the first 2,000 characters of each prompt, the first 600 characters of Claude's final reply to it (with secrets removed), and the names of files Claude edited. These are used only to name the work. File contents, commands and tool results are not stored.</li>
+    <li><b>Activity logs:</b> timestamps of your Claude Code activity, session and project identifiers (the git remote, repository root or folder name), the first 2,000 characters of each prompt, the first 600 characters of Claude's final reply to it (with secrets removed), the names of files Claude edited, and the git branch name (used only to find a ticket id). These are used only to name the work. File contents, commands and tool results are not stored.</li>
     <li><b>Settings:</b> project names, ignored projects, usual days off, holiday or leave notes, and which entries have been submitted.</li>
     <li><b>Google sign-in:</b> your Google refresh token, kept in the macOS Keychain, the Linux keyring or Windows DPAPI encryption, or a file only your user can read if none is available. Also your Google account name and email address, so Timesheet can show which account is connected and name your timesheet folder.</li>
   </ul>
   <p>Activity logs are deleted automatically after 30 days once all the work in them has been submitted. Unsubmitted work is never deleted automatically.</p>
 
   <h2>2. Data processed by Claude</h2>
-  <p>When you run <code>/timesheet:submit</code>, Claude Code reads your stored prompts, the start of its replies and the edited file names to group your work into features and write short titles and descriptions. Secrets such as API keys, tokens, passwords, private keys and credentials in URLs are removed first. This happens inside your own Claude Code session, under your agreement with Anthropic. Timesheet does not send it to any other service.</p>
+  <p>When your work is submitted (automatically, or when you run <code>/timesheet:submit</code>), Claude Code reads your stored prompts, the start of its replies, the edited file names and the branch name to group your work into features and write short titles and descriptions. Secrets such as API keys, tokens, passwords, private keys and credentials in URLs are removed first. This happens in your own Claude Code, under your agreement with Anthropic. Timesheet does not send it to any other service.</p>
 
   <h2>3. Google user data</h2>
   <h3>What Timesheet accesses</h3>
@@ -40,7 +40,7 @@
   <h3>How it is used</h3>
   <ul>
     <li>To create a "Timesheets" folder and one Google Sheets file per month in your Drive.</li>
-    <li>To write the entries you confirmed: project names, dates, feature titles, short descriptions, times, and holiday or leave notes. Prompts and code are never sent to Google.</li>
+    <li>To write your timesheet entries: project names, dates, feature titles, short descriptions and times. Prompts and code are never sent to Google. Work that looks personal or unclear is held back and written only after you say so.</li>
     <li>To find those files again on later submits, including from your other computers.</li>
     <li>To show which Google account is connected.</li>
   </ul>

@@ -221,6 +221,12 @@ export class GoogleApi {
           rows: [{ values: [num(toSerial(e.date)), str(e.title), str(e.description), num(e.realHours), num(e.loggedHours), str(e.entryId)] }],
           fields: 'userEnteredValue',
         } });
+      } else if (o.op === 'grow') {
+        requests.push({ updateCells: {
+          start: { sheetId, rowIndex: o.row, columnIndex: 3 },
+          rows: [{ values: [num(o.entry.realHours), num(o.entry.loggedHours), str(o.entry.entryId)] }],
+          fields: 'userEnteredValue',
+        } });
       } else if (o.op === 'label') {
         requests.push({ updateCells: {
           start: { sheetId, rowIndex: o.row, columnIndex: 1 },

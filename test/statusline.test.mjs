@@ -84,12 +84,19 @@ test('status line renders well under 100 ms', () => {
   assert.ok(times[2] < 100, `median ${times[2]} ms`);
 });
 
-test('shows "review needed" when finished days have unsubmitted work', () => {
+test('shows "review needed" for held-back work and "sign-in needed" when the automatic submit could not sign in', () => {
   const t = setup();
   t.cli('start');
   const file = path.join(t.dataDir, 'state.json');
   const state = JSON.parse(fs.readFileSync(file, 'utf8'));
-  fs.writeFileSync(file, JSON.stringify({ ...state, reviewFlag: { date: '2026-12-03', needed: true } }));
+  const write = (extra) => fs.writeFileSync(file, JSON.stringify({ ...state, ...extra }));
+  write({ reviewFlag: { date: '2026-12-03', needed: true } });
+  assert.equal(t.render().out, '● Timesheet active');
+  write({ parked: { s_x: { at: 1 } } });
+  assert.equal(t.render().out, '● Timesheet active (review needed)');
+  write({ auto: { since: 1, last: { at: 2, ok: false, reason: 'signin' } } });
+  assert.equal(t.render().out, '● Timesheet active (sign-in needed)');
+  write({ settings: { ...state.settings, autoHours: 0 }, reviewFlag: { date: '2026-12-03', needed: true } });
   assert.equal(t.render().out, '● Timesheet active (review needed)');
   t.cli('off');
   assert.equal(t.render().out, '○ Timesheet inactive (review needed)');

@@ -126,6 +126,9 @@ export class FakeGoogle {
           const g = sheet(sheetId).grid;
           while (g.length < startIndex) g.push([]);
           g.splice(startIndex, 0, ...Array.from({ length: endIndex - startIndex }, () => []));
+        } else if (r.deleteDimension) {
+          const { sheetId, startIndex, endIndex } = r.deleteDimension.range;
+          sheet(sheetId).grid.splice(startIndex, endIndex - startIndex);
         } else if (r.deleteSheet) {
           f.sheets.splice(f.sheets.indexOf(sheet(r.deleteSheet.sheetId)), 1);
         } else if (r.mergeCells) {

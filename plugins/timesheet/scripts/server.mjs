@@ -6,9 +6,11 @@ import {
 import { submitReview, recoverEarlierSubmit, segmentsAwaitingConfirmation } from '../lib/submit.mjs';
 import { readLink, completeLogin, logout, makeApi, ensureFolder } from '../lib/google/account.mjs';
 import { AuthError, startLoopbackLogin, openBrowser } from '../lib/google/oauth.mjs';
-import { fmtDuration } from '../lib/time.mjs';
+import { fmtDuration, formatDate, localDate, shiftDate } from '../lib/time.mjs';
 import { parseDays, saveDaysOff, describeDays, saveDayLabels, LABELS } from '../lib/days-off.mjs';
 import { readDraft, updateState } from '../lib/store.mjs';
+import { settleReview, holdBack } from '../lib/auto.mjs';
+import { listEntries, renderEntries, editEntry, addEntry, standup } from '../lib/entries.mjs';
 
 let pendingLogin = null;
 const LOGIN_WAIT_MS = 4 * 60 * 1000;
@@ -26,7 +28,7 @@ async function googleStatus(d) {
   }
 }
 
-const VERSION = '0.2.0';
+const VERSION = '0.3.0';
 const FALLBACK_PROTOCOL = '2025-06-18';
 
 const str = (description) => ({ type: 'string', description });
@@ -117,7 +119,7 @@ const TOOLS = [
                     belongsTo: str('Optional: id of another project this work clearly belongs to'),
                     partOf: str('Optional, with belongsTo: the feature of that project this work is part of or most related to (a feature id, or a key from this call)'),
                     sameWork: { type: 'boolean', description: 'With partOf: true when it is the same piece of work, not just related' },
-                    personal: { type: 'boolean', description: 'true when this is clearly not work (personal questions, private errands)' },
+                    personal: { type: 'boolean', description: 'true when this is not project work, or it is unclear (personal questions, private errands): the row is held back until the user decides' },
                   },
                 },
               },
@@ -202,9 +204,8 @@ const TOOLS = [
       'move {row, project, new_project?}: move a row to another project. For a project that does not exist yet, first ask the user, then pass new_project: true.',
       'join {rows?}: accept the "Looks like part of another project" suggestions (all, or only these rows). Small work goes into the related feature.',
       'keep_apart {rows?}: reject those suggestions (all, or only these rows).',
-      'keep {rows?}: keep rows marked as looking personal (clears the mark).',
-      'keep {date}: keep the logged time of a day with parallel sessions as it is (the question is not asked again).',
-      'scale_day {date, minutes}: set the total logged time of one day; its rows share it by their size, in 15-minute steps. For days where parallel sessions logged more than the clock time.',
+      'keep {rows?}: publish held-back rows (rows that look personal or unclear); clears the mark.',
+            'scale_day {date, minutes}: set the total logged time of one day; its rows share it by their size, in 15-minute steps.',
       'add {project, date, minutes, title, description?, new_project?}: add work done outside Claude Code (meetings, calls, research). date is YYYY-MM-DD.',
       'rename_project {project, name}: set the project name used as its sheet tab (project = current name; or give row instead).',
       'move_date {row, date}: move a row to another day (date as YYYY-MM-DD), e.g. weekend work to Friday. Time is unchanged.',
@@ -243,22 +244,113 @@ const TOOLS = [
   },
   {
     name: 'review_submit',
-    description: 'Writes the reviewed rows to the month\'s timesheet in Google Sheets (one file per month, with a Summary and a tab per project). Call only after the user has confirmed. Returns the result and the links.',
-    inputSchema: { type: 'object', properties: {} },
-    run: async (d) => {
+    description: 'Writes the rows to the month\'s timesheet in Google Sheets (one file per month, with a Summary and a tab per project) and returns what was written and the links. With direct: true (a plain /timesheet:submit) it decides everything itself and submits; if rows are held back because they look personal or unclear, it submits nothing and lists them, so the user can say whether to publish them. Without direct (after a review table) call it only when the user has confirmed.',
+    inputSchema: { type: 'object', properties: { direct: { type: 'boolean', description: 'true for a plain /timesheet:submit with no review table' }, hold: { type: 'boolean', description: 'with direct: rows that look personal or unclear are kept back for a later /timesheet:submit instead of stopping the submit (used by /timesheet:standup)' } } },
+    run: async (d, a = {}) => {
       try {
+        if (a.direct === true && a.hold === true) {
+          const held = holdBack(d);
+          if (!Object.keys(readDraft(d).segments).length) return `Nothing new to submit.${held.length ? ` ${held.length} row(s) stay held back.` : ''}`;
+        } else if (a.direct === true) {
+          const held = settleReview(d).filter((r) => r.personal);
+          if (held.length) {
+            const list = held.map((r) => `- row ${r.n}: ${r.title} (${r.projectName}, ${formatDate(r.date)}, ${fmtDuration(r.logMinutes * 60000)}): ${r.description || 'no description'}`).join('\n');
+            return `Nothing submitted yet. ${held.length === 1 ? 'This row was' : 'These rows were'} held back because ${held.length === 1 ? 'it looks' : 'they look'} personal or unclear:\n${list}\nAsk the user, in one short question, whether to publish ${held.length === 1 ? 'it' : 'them'} to the timesheet or leave ${held.length === 1 ? 'it' : 'them'} out. Then call review_edit (keep for rows to publish, drop for rows to leave out, in one edits list) and call review_submit with direct: true again.`;
+          }
+        }
         const r = await submitReview(d);
         const rows = (n) => `${n} row${n === 1 ? '' : 's'}`;
         if (r.failure) {
           return `Wrote ${rows(r.written)} of ${r.total}, then Google failed: ${r.failure.message}\nThe rest stay pending; run /timesheet:submit again to retry. Timesheets folder: ${r.url}`;
         }
         const list = r.files.map((f) => `- ${f.name}: ${f.url}`).join('\n');
-        return `Submitted ${rows(r.written)} (${fmtDuration(r.hours * 3600000)} logged).\n${list}\nAll timesheets: ${r.url}`;
+        const what = r.rows.length
+          ? `\n\n| Date | Project | Feature | Log |\n|---|---|---|---|\n${r.rows.map((x) => `| ${formatDate(x.date)} | ${x.project} | ${String(x.title).replace(/\|/g, '/')} | ${fmtDuration(x.minutes * 60000)} |`).join('\n')}\n`
+          : '';
+        return `Submitted ${rows(r.written)} (${fmtDuration(r.hours * 3600000)} logged).${what}\n${list}\nAll timesheets: ${r.url}`;
       } catch (err) {
         if (err instanceof AuthError) {
           const pre = err.pendingConfirmation ? 'Rows may have been written, but Google could not be reached to confirm it. They will be checked on the next submit, so nothing will be duplicated. ' : 'Nothing was submitted and all entries stay pending. ';
           throw new ReviewError(pre + err.message);
         }
+        throw err;
+      }
+    },
+  },
+  {
+    name: 'entries_list',
+    description: 'Lists entries already in the Google Sheets timesheet for some days (default: the last 7 days), with their entry ids. Use before entry_edit, to find the entry the user means.',
+    inputSchema: { type: 'object', properties: { from: str('First day, YYYY-MM-DD'), to: str('Last day, YYYY-MM-DD') } },
+    run: async (d, a = {}) => {
+      const today = localDate(Date.now());
+      const ok = (v) => /^\d{4}-\d{2}-\d{2}$/.test(String(v || ''));
+      const to = ok(a.to) ? a.to : today;
+      const from = ok(a.from) ? a.from : shiftDate(to, -6);
+      if (from > to) throw new ReviewError('from is after to.');
+      try {
+        return renderEntries(await listEntries(d, { from, to }));
+      } catch (err) {
+        if (err instanceof AuthError) throw new ReviewError(err.message);
+        throw err;
+      }
+    },
+  },
+  {
+    name: 'entry_edit',
+    description: 'Changes one entry already in the Google Sheets timesheet: its logged time, title or description, or removes it. entry is the id from entries_list. Only that row is touched.',
+    inputSchema: {
+      type: 'object',
+      required: ['entry'],
+      properties: {
+        entry: str('Entry id from entries_list'),
+        minutes: num('New logged time in minutes'),
+        title: str('New title'),
+        description: str('New description'),
+        remove: { type: 'boolean', description: 'true to remove the entry from the timesheet' },
+      },
+    },
+    run: async (d, a) => {
+      try {
+        return await editEntry(d, a);
+      } catch (err) {
+        if (err instanceof AuthError) throw new ReviewError(err.message);
+        throw err;
+      }
+    },
+  },
+  {
+    name: 'entry_add',
+    description: 'Adds work done outside Claude Code (a meeting, a call, a code review) straight to the Google Sheets timesheet.',
+    inputSchema: {
+      type: 'object',
+      required: ['project', 'minutes', 'title'],
+      properties: {
+        project: str('Project name as in the timesheet'),
+        date: str('Day, YYYY-MM-DD (default today)'),
+        minutes: num('Time in minutes'),
+        title: str('Short title, at most 8 words'),
+        description: str('Optional: one sentence on what it was'),
+        new_project: { type: 'boolean', description: 'true only when the user clearly named a project that is not in the timesheet yet' },
+      },
+    },
+    run: async (d, a) => {
+      try {
+        return await addEntry(d, a);
+      } catch (err) {
+        if (err instanceof AuthError) throw new ReviewError(err.message);
+        throw err;
+      }
+    },
+  },
+  {
+    name: 'standup',
+    description: 'Returns standup notes from the Google Sheets timesheet: what was done on the last working day before today, and today so far. Pass date for one specific day.',
+    inputSchema: { type: 'object', properties: { date: str('Optional: one day, YYYY-MM-DD') } },
+    run: async (d, a = {}) => {
+      try {
+        return await standup(d, { date: /^\d{4}-\d{2}-\d{2}$/.test(String(a.date || '')) ? a.date : null });
+      } catch (err) {
+        if (err instanceof AuthError) throw new ReviewError(err.message);
         throw err;
       }
     },
@@ -325,7 +417,7 @@ const fail = (id, code, message) => send({ jsonrpc: '2.0', id, error: { code, me
 
 let dataDir = null;
 const argIndex = process.argv.indexOf('--data');
-try { dataDir = resolveDataDir(argIndex > 0 ? process.argv[argIndex + 1] : undefined); } catch {}
+try { dataDir = resolveDataDir((process.env.TIMESHEET_AUTO && process.env.TIMESHEET_DATA) || (argIndex > 0 ? process.argv[argIndex + 1] : undefined)); } catch {}
 
 async function callTool(id, params) {
   const tool = TOOLS.find((t) => t.name === params?.name);

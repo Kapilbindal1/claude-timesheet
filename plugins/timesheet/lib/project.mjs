@@ -12,7 +12,7 @@ function findGit(start) {
     const dotGit = path.join(dir, '.git');
     let st = null;
     try { st = fs.statSync(dotGit); } catch {}
-    if (st && st.isDirectory()) return { workTree: dir, root: dir, commonDir: dotGit };
+    if (st && st.isDirectory()) return { workTree: dir, root: dir, commonDir: dotGit, gitDir: dotGit };
     if (st && st.isFile()) {
       const m = /^gitdir:\s*(.+)$/m.exec(readText(dotGit) || '');
       if (m) {
@@ -21,9 +21,9 @@ function findGit(start) {
         if (common) {
           const commonDir = path.resolve(gitDir, common.trim());
           const root = path.basename(commonDir) === '.git' ? path.dirname(commonDir) : commonDir;
-          return { workTree: dir, root, commonDir };
+          return { workTree: dir, root, commonDir, gitDir };
         }
-        return { workTree: dir, root: dir, commonDir: gitDir };
+        return { workTree: dir, root: dir, commonDir: gitDir, gitDir };
       }
     }
     const parent = path.dirname(dir);
@@ -67,13 +67,21 @@ export function pathId(p) {
   return process.platform === 'win32' ? resolved.toLowerCase() : resolved;
 }
 
+// The checked-out branch, or null. Kept only so a ticket id in its name can be found.
+export function currentBranch(cwd) {
+  const git = findGit(cwd);
+  const m = git && /^ref:\s*refs\/heads\/(.+)$/m.exec(readText(path.join(git.gitDir, 'HEAD')) || '');
+  return m ? m[1].trim().slice(0, 100) : null;
+}
+
 export function resolveProject(cwd) {
   const git = findGit(cwd);
   if (git) {
     const remote = remoteUrl(git.commonDir);
+    const id = remote ? normalizeRemote(remote) : pathId(git.root);
     return {
-      id: remote ? normalizeRemote(remote) : pathId(git.root),
-      name: path.basename(git.root),
+      id,
+      name: (remote && id.split('/').pop()) || path.basename(git.root),
       root: git.root,
     };
   }

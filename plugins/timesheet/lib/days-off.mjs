@@ -25,9 +25,11 @@ export function weekday(date) {
 
 export const isDayOff = (date, days) => Array.isArray(days) && days.includes(weekday(date));
 
+export const DEFAULT_DAYS_OFF = [6, 0];
+
 export function readDaysOff(dataDir) {
   const d = readState(dataDir).settings.daysOff;
-  return Array.isArray(d) ? d : null;
+  return Array.isArray(d) ? d : DEFAULT_DAYS_OFF;
 }
 
 export function saveDaysOff(dataDir, days) {

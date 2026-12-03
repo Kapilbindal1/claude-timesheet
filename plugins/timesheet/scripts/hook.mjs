@@ -1,13 +1,16 @@
 import { resolveDataDir, logError } from '../lib/paths.mjs';
-import { readState } from '../lib/store.mjs';
+import { readState, isPaused } from '../lib/store.mjs';
 import { appendEvent } from '../lib/events.mjs';
-import { resolveProject, pathId } from '../lib/project.mjs';
+import { resolveProject, pathId, currentBranch } from '../lib/project.mjs';
 import { syncStatuslineFiles } from '../lib/user-settings.mjs';
 import { refreshReviewFlag } from '../lib/review-flag.mjs';
 import { purgeOldLogs } from '../lib/purge.mjs';
 import { redact } from '../lib/redact.mjs';
 import { isAutoPrompt } from '../lib/blocks.mjs';
+import { claimAutoRun } from '../lib/auto.mjs';
 import path from 'node:path';
+import { spawn } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
 
 const T0 = Date.now();
 const EVENTS = {
@@ -44,8 +47,19 @@ function readStdin() {
   });
 }
 
+// Starts the automatic submit in the background when it is due. It never holds up the prompt.
+function startAutoSubmit(dataDir) {
+  if (!claimAutoRun(dataDir, T0)) return;
+  const cli = fileURLToPath(new URL('./cli.mjs', import.meta.url));
+  const child = spawn(process.execPath, [cli, 'auto', '--data', dataDir], { detached: true, stdio: 'ignore', windowsHide: true });
+  child.on('error', (err) => logError(dataDir, 'auto start', err));
+  child.unref();
+}
+
 async function main() {
   let dataDir;
+  // Claude Code runs started by the automatic submit are not work and are not tracked.
+  if (process.env.TIMESHEET_AUTO) return;
   try {
     dataDir = resolveDataDir();
     const input = JSON.parse(await readStdin());
@@ -59,8 +73,11 @@ async function main() {
     if (kind === 'start' || kind === 'stop') {
       try { refreshReviewFlag(dataDir, T0); } catch (err) { logError(dataDir, 'review flag', err); }
     }
+    if (kind === 'start' || kind === 'prompt') {
+      try { startAutoSubmit(dataDir); } catch (err) { logError(dataDir, 'auto start', err); }
+    }
     const state = readState(dataDir);
-    if (!state.tracking) return;
+    if (!state.tracking || isPaused(state, T0)) return;
     const cwd = input.cwd || process.cwd();
     const project = resolveProject(cwd);
     if (state.ignored.includes(project.id)) return;
@@ -70,6 +87,8 @@ async function main() {
       ev.c = cwd;
       const root = pathId(project.root);
       if (root !== project.id) ev.r = root;
+      const branch = currentBranch(cwd);
+      if (branch) ev.b = branch;
       ev.x = String(input.prompt ?? '').slice(0, PROMPT_MAX);
       if (isAutoPrompt(ev)) { ev.a = 1; ev.x = ''; }
     }

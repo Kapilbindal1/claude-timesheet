@@ -3,7 +3,7 @@ import { fileURLToPath } from 'node:url';
 import path from 'node:path';
 import { resolveDataDir, lockDownDataDir, logError, recentErrors } from '../lib/paths.mjs';
 import { listEventDates, readEvents } from '../lib/events.mjs';
-import { parseDays, saveDaysOff, describeDays } from '../lib/days-off.mjs';
+import { parseDays, saveDaysOff, describeDays, DEFAULT_DAYS_OFF } from '../lib/days-off.mjs';
 import { readLink } from '../lib/google/account.mjs';
 import { fmtDuration } from '../lib/time.mjs';
 import { updateState } from '../lib/store.mjs';
@@ -11,9 +11,18 @@ import { buildStatus } from '../lib/report.mjs';
 import { resolveProject } from '../lib/project.mjs';
 import { readState } from '../lib/store.mjs';
 import { pendingSegments, suggestProjectName } from '../lib/review.mjs';
+import { runAuto, nextAutoAt, autoHours, AUTO_MIN_HOURS, AUTO_MAX_HOURS } from '../lib/auto.mjs';
 import { inspectStatusline, installStatusline, syncStatuslineFiles, allowOwnTools, ownToolsAllowed, removeFromSettings } from '../lib/user-settings.mjs';
 
 class Usage extends Error {}
+const AUTO_PROBLEMS = {
+  signin: 'Google sign-in is needed: run /timesheet:login',
+  offline: 'Google could not be reached',
+  google: 'Google returned an error',
+  grouping: 'the work could not be grouped; it is tried again within the hour',
+  'review-open': 'a review was open',
+  error: 'see the problems below',
+};
 const IDLE_MIN = 2;
 const IDLE_MAX = 60;
 
@@ -29,7 +38,7 @@ function parseArgs(argv) {
 const commands = {
   start(dataDir) {
     lockDownDataDir(dataDir);
-    updateState(dataDir, (s) => { s.tracking = true; });
+    updateState(dataDir, (s) => { s.tracking = true; delete s.paused; });
     return [
       ...statuslineStep(dataDir),
       'Timesheet tracking is ON.',
@@ -42,6 +51,27 @@ const commands = {
   off(dataDir) {
     updateState(dataDir, (s) => { s.tracking = false; });
     return 'Timesheet tracking is OFF.';
+  },
+  pause(dataDir, args) {
+    if (!readState(dataDir).tracking) return 'Tracking is off, so there is nothing to pause. Run /timesheet:start to turn it on.';
+    const raw = args._.slice(1).join('').toLowerCase();
+    const m = /^(\d+(?:\.\d+)?)(m|min|mins|minutes|h|hr|hrs|hours?)?$/.exec(raw);
+    if (raw && !m) throw new Usage('Say how long, for example: pause 30m, pause 2h. Or just pause, until you run /timesheet:resume.');
+    const mins = m ? Math.round(Number(m[1]) * (/^h/.test(m[2] || '') ? 60 : 1)) : 0;
+    if (m && (mins < 1 || mins > 24 * 60)) throw new Usage('A pause can be from 1 minute to 24 hours. Leave the time out to pause until you resume.');
+    const until = mins ? Date.now() + mins * 60000 : null;
+    updateState(dataDir, (s) => { s.paused = { since: Date.now(), until }; });
+    return [
+      until ? `Timesheet is paused for ${fmtDuration(mins * 60000)}. Tracking carries on by itself after that.` : 'Timesheet is paused. Run /timesheet:resume to carry on.',
+      'Nothing is recorded while it is paused. Work already tracked is kept and is still submitted.',
+    ].join('\n');
+  },
+  resume(dataDir) {
+    const state = readState(dataDir);
+    if (!state.tracking) return 'Tracking is off. Run /timesheet:start to turn it on.';
+    if (!state.paused) return 'Timesheet was not paused; tracking is on.';
+    updateState(dataDir, (s) => { delete s.paused; });
+    return 'Timesheet is tracking again.';
   },
   ignore(dataDir, args) {
     const p = resolveProject(args._[1] || process.cwd());
@@ -69,6 +99,10 @@ const commands = {
   status(dataDir) {
     return buildStatus(dataDir);
   },
+  async auto(dataDir) {
+    const r = await runAuto(dataDir);
+    return r.ok ? `Automatic submit: ${r.written} row(s) written, ${r.held} held back.` : `Automatic submit did not finish (${r.reason}).`;
+  },
   instructions(dataDir, args) {
     const name = args._[1];
     if (!/^[a-z]+$/.test(name || '')) throw new Error('Use: instructions <skill>');
@@ -81,9 +115,10 @@ const commands = {
       const s = readState(dataDir).settings;
       return [
         `Idle gap: ${s.idleMinutes} minutes (a pause longer than this between prompts is not counted)`,
-        `Days off: ${Array.isArray(s.daysOff) ? describeDays(s.daysOff) : 'not set yet (asked at your first /timesheet:submit)'}`,
+        `Automatic submit: ${s.autoHours > 0 ? `every ${s.autoHours} hour${s.autoHours === 1 ? '' : 's'}` : 'off (only /timesheet:submit writes to your sheet)'}`,
+        `Days off: ${describeDays(Array.isArray(s.daysOff) ? s.daysOff : DEFAULT_DAYS_OFF)} (always yellow in your sheet)`,
         '',
-        'Change with: /timesheet:settings idle 15   or   /timesheet:settings days-off saturday sunday   (days-off none = you work every day)',
+        'Change with: /timesheet:settings auto 12 (or auto off)   ·   /timesheet:settings idle 15   ·   /timesheet:settings days-off saturday sunday (days-off none = no yellow days)',
       ].join('\n');
     };
     if (!what) return show();
@@ -100,7 +135,17 @@ const commands = {
       saveDaysOff(dataDir, days);
       return `Days off saved: ${describeDays(days)}. Sheet colours update at your next submit.\n\n${show()}`;
     }
-    throw new Usage('Use: settings, settings idle <minutes>, or settings days-off <days>');
+    if (what === 'auto') {
+      const off = /^(off|none|0)$/i.test(rest[0] || '');
+      const n = off ? 0 : Number(String(rest[0] || '').replace(/h$/i, ''));
+      if (!off && (!Number.isInteger(n) || n < AUTO_MIN_HOURS || n > AUTO_MAX_HOURS)) throw new Usage(`Give a whole number of hours from ${AUTO_MIN_HOURS} to ${AUTO_MAX_HOURS}, or off. For example: auto 12`);
+      updateState(dataDir, (s) => {
+        s.settings.autoHours = n;
+        if (s.auto) s.auto.retryAt = null;
+      });
+      return `${n ? `Your timesheet is now submitted automatically every ${n} hour${n === 1 ? '' : 's'}.` : 'Automatic submit is off. Run /timesheet:submit to write to your sheet.'}\n\n${show()}`;
+    }
+    throw new Usage('Use: settings, settings auto <hours|off>, settings idle <minutes>, or settings days-off <days>');
   },
   doctor(dataDir) {
     const now = Date.now();
@@ -126,7 +171,16 @@ const commands = {
     const link = readLink(dataDir);
     line(Boolean(link?.email), link?.email ? `Google account linked: ${link.email}` : 'Google is not connected (run /timesheet:login)');
     if (fs.existsSync(path.join(dataDir, 'submit-journal.json'))) line(false, 'An earlier submit was interrupted. Run /timesheet:submit: it checks the sheet first, so nothing is duplicated.');
-    if (fs.existsSync(path.join(dataDir, 'review.json'))) out.push('• An unfinished review is saved; /timesheet:submit continues it.');
+    if (fs.existsSync(path.join(dataDir, 'review.json'))) out.push('• An unfinished review is saved; /timesheet:submit review continues it.');
+    const hours = autoHours(state);
+    const ran = state.auto?.last;
+    if (!hours) out.push('• Automatic submit is off (turn it on with /timesheet:settings auto 24).');
+    else if (!ran) line(true, `Automatic submit is on, every ${hours}h; it has not run yet`);
+    else line(ran.ok, `Automatic submit, every ${hours}h: last run ${fmtDuration(now - ran.at)} ago ${ran.ok ? `wrote ${ran.written} row(s)` : `did not finish (${AUTO_PROBLEMS[ran.reason] || ran.reason})`}`);
+    const next = nextAutoAt(state);
+    if (hours && next) out.push(`    Next run: ${next <= now ? 'on your next prompt' : `in about ${fmtDuration(next - now)}, on the first prompt after that`}`);
+    const heldBack = Object.keys(state.parked).length;
+    if (heldBack) out.push(`• ${heldBack} piece(s) of work held back as personal or unclear. Run /timesheet:submit to publish or leave them out.`);
     const errs = recentErrors(dataDir, now - 7 * 24 * 3600000);
     if (!errs.length) line(true, 'No problems logged in the last 7 days');
     else {
@@ -196,7 +250,7 @@ let dataDir;
 try {
   dataDir = resolveDataDir(args.data);
   if (!commands[name]) throw new Error(`Unknown command: ${name || '(none)'}`);
-  process.stdout.write(commands[name](dataDir, args) + '\n');
+  process.stdout.write(await commands[name](dataDir, args) + '\n');
 } catch (err) {
   if (dataDir && !(err instanceof Usage)) logError(dataDir, `cli ${name}`, err);
   process.stdout.write(err instanceof Usage ? `${err.message}\n` : `Timesheet error: ${err.message}\n`);

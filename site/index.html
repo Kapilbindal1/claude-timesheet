@@ -31,10 +31,10 @@
   <ul class="steps">
     <li><b>1. Tracking</b>Every Claude Code session on your computer is tracked, in any project you haven't ignored. The status line shows when it's on.</li>
     <li><b>2. Work blocks</b>Time counts from each prompt until Claude finishes. Gaps longer than 10 minutes are not counted.</li>
-    <li><b>3. Review</b><code>/timesheet:submit</code> groups your work into features with a title, short description and time. Correct anything in plain words.</li>
+    <li><b>3. Automatic submit</b>Every 24 hours your work is grouped into features with a title, short description and time, and written to your sheet. Nothing to fill in. <code>/timesheet:submit</code> does it at once.</li>
     <li><b>4. Submit</b>Confirmed rows go to Google Sheets: one file per month, with a Summary tab and a tab per project.</li>
   </ul>
-  <p>Nothing is sent anywhere until you confirm a submit.</p>
+  <p>Entries go only to your own Google Drive. Anything that looks personal is held back until you say so.</p>
 
   <h2>Commands</h2>
   <div class="card">
@@ -42,7 +42,11 @@
       <tr><td><code>/timesheet:start</code></td><td>Turn tracking on for every session on this computer</td></tr>
       <tr><td><code>/timesheet:stop</code></td><td>Submit pending work, then turn tracking off</td></tr>
       <tr><td><code>/timesheet:status</code></td><td>Today's time per project and what is still pending</td></tr>
-      <tr><td><code>/timesheet:submit</code></td><td>Review tracked work and submit it to Google Sheets</td></tr>
+      <tr><td><code>/timesheet:submit</code></td><td>Submit tracked work to Google Sheets now (add <code>review</code> to check the rows first)</td></tr>
+      <tr><td><code>/timesheet:edit</code></td><td>Change an entry already in the sheet, in plain words</td></tr>
+      <tr><td><code>/timesheet:add</code></td><td>Add work done outside Claude Code, like a meeting or a call</td></tr>
+      <tr><td><code>/timesheet:standup</code></td><td>What you did on your last working day, ready for standup</td></tr>
+      <tr><td><code>/timesheet:pause</code></td><td>Pause tracking; <code>/timesheet:resume</code> carries on</td></tr>
       <tr><td><code>/timesheet:ignore</code></td><td>Stop tracking the current project</td></tr>
       <tr><td><code>/timesheet:unignore</code></td><td>Track the current project again</td></tr>
       <tr><td><code>/timesheet:login</code></td><td>Connect your Google account</td></tr>

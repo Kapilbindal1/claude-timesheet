@@ -7,7 +7,7 @@ const STATE_DEFAULTS = {
   ignored: [],
   renames: {},
   aliases: {},
-  settings: { idleMinutes: 10 },
+  settings: { idleMinutes: 10, autoHours: 24 },
 };
 
 function readJson(file) {
@@ -38,9 +38,12 @@ export function readState(dataDir) {
     ignored: Array.isArray(s.ignored) ? s.ignored : [],
     renames: s.renames && typeof s.renames === 'object' ? s.renames : {},
     aliases: s.aliases && typeof s.aliases === 'object' ? s.aliases : {},
+    parked: s.parked && typeof s.parked === 'object' ? s.parked : {},
     settings: { ...STATE_DEFAULTS.settings, ...(s.settings || {}) },
   };
 }
+
+export const isPaused = (state, now = Date.now()) => Boolean(state.paused) && (!state.paused.until || now < state.paused.until);
 
 export function updateState(dataDir, mutate) {
   const state = readState(dataDir);

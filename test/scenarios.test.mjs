@@ -44,7 +44,6 @@ test('a small task in a new project is suggested for an existing project and fol
     { project: 'shop-web', features: [feat(segIds(input, 'shop-web'), { title: 'Tax label fix', belongsTo: 'acme', partOf: 'f_tax' })] },
   ]);
   const table = tableFor(d);
-  assert.match(table, /Shop Web \(looks like part of Acme, see below\)/);
   assert.match(table, /Shop Web \(row \d\) looks like part of Acme\. row \d \(12m\) would go into “Checkout tax fix”/);
   const out = editReview(d, { action: 'join' });
   assert.match(out, /Joined Shop Web into Acme/);
@@ -140,9 +139,9 @@ test('work that looks personal is marked and can be kept', () => {
   const [w, p] = segIds(classifierInput(d, NOW), 'acme');
   save(d, [{ project: 'acme', features: [feat([w]), feat([p], { title: 'Restaurant search', personal: true })] }]);
   const table = tableFor(d);
-  assert.match(table, /Restaurant search \(personal\?\)/);
-  assert.match(table, /Looks personal, not work:\*\* row 2\. Drop it, or keep it\?/);
-  assert.doesNotMatch(editReview(d, { action: 'keep', rows: [2] }), /personal/);
+  assert.match(table, /Restaurant search \(held back\)/);
+  assert.match(table, /Held back \(looks personal or unclear\):\*\* row 2\. Publish it to the timesheet, or leave it out\?/);
+  assert.doesNotMatch(editReview(d, { action: 'keep', rows: [2] }), /[Hh]eld back/);
 });
 
 test('a lot of pending work is read in pages; later pages can continue features from earlier ones', () => {
@@ -235,7 +234,7 @@ test('leaving a review halfway: the next review keeps the changes and only group
   assert.deepEqual(classifierInput(d, NOW).projects[0].segments.map((s) => s.prompt), ['C']);
   tableFor(d);
   const rows = buildRows(readDraft(d)).map((x) => [x.title, x.date, x.logMinutes]).sort();
-  assert.deepEqual(rows, [['B', '2026-12-01', 90], ['C', '2026-12-05', 15], ['Client call', '2026-12-02', 30], ['Renamed A', '2026-12-02', 15]]);
+  assert.deepEqual(rows, [['B', '2026-12-01', 90], ['C', '2026-12-05', 30], ['Client call', '2026-12-02', 30], ['Renamed A', '2026-12-02', 30]]);
   editReview(d, { action: 'undo' });
   assert.ok(buildRows(readDraft(d)).some((x) => x.title === 'A'), 'undo still works after continuing');
   startReview(d, NOW, new Set(), { fresh: true });

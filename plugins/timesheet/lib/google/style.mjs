@@ -15,6 +15,7 @@ const LINE = '#E2E8F0';
 const DAY_OFF = '#FEF3C7';
 const HOLIDAY = '#FFE4E6';
 const HOLIDAY_INK = '#9F1239';
+const NO_WORK = '#FBEFF1';
 const TAB_COLORS = ['#4F46E5', '#0D9488', '#D97706', '#0284C7', '#7C3AED', '#059669', '#DB2777', '#475569'];
 export function tabColorFor(seed) {
   let h = 0;
@@ -123,25 +124,32 @@ const cfRule = (r, test, bg, ink) => ({
   },
 });
 
-export function monthTabRules(sheetId, daysOff) {
+// Days off (Saturday and Sunday unless changed) are always yellow, worked or not. A past working
+// day with no work in any project is a dull light pink; "any project" is read from the Summary tab.
+export function monthTabRules(sheetId, daysOff, summary) {
   const dateCol = range(sheetId, 2, null, 0, 1);
   const all = range(sheetId, 2, null, 0, 6);
   const off = offTest(daysOff);
+  const ref = (col) => `INDIRECT("'${summary.title.replace(/'/g, "''")}'!$${col}$3:$${col}")`;
+  const idle = summary && `$A3<TODAY(),$B3="",$E3="",SUMIF(${ref('A')},$A3,${ref(colLetter(summary.columnCount - 2))})=0`;
   return [
     cfRule(all, 'OR($F3="holiday",$F3="leave")', HOLIDAY, HOLIDAY_INK),
     off && cfRule(dateCol, `$A3=$A2,${off}`, DAY_OFF, DAY_OFF),
     cfRule(dateCol, '$A3=$A2', '#FFFFFF', '#FFFFFF'),
     off && cfRule(all, off, DAY_OFF),
+    idle && cfRule(all, idle, NO_WORK),
   ].filter(Boolean);
 }
 
 export function overviewRules(sheetId, daysOff, columnCount) {
   const all = range(sheetId, 2, null, 0, columnCount);
   const note = colLetter(columnCount - 1);
+  const total = colLetter(columnCount - 2);
   const off = offTest(daysOff);
   return [
     cfRule(all, `$${note}3<>""`, HOLIDAY),
     off && cfRule(all, off, DAY_OFF),
+    cfRule(all, `$A3<TODAY(),N($${total}3)=0`, NO_WORK),
   ].filter(Boolean);
 }
 

@@ -68,7 +68,7 @@ function sessionBlocks(events, idleMs, now) {
         if (ev.n && !inherit) block.name = ev.n;
         const text = auto ? '' : ev.x || '';
         if (!auto) block.prompts.push({ t: ev.t, text });
-        turn = { t: ev.t, text, auto, last: ev.t, end: ev.t, live: false, files: [] };
+        turn = { t: ev.t, text, auto, last: ev.t, end: ev.t, live: false, files: [], ...(ev.b ? { branch: ev.b } : {}) };
         block.turns.push(turn);
         break;
       }
@@ -179,6 +179,7 @@ export function deriveSegments(events, { idleMs = DEFAULT_IDLE_MS, now = Date.no
           prompt: turn.text,
           reply: turn.reply || '',
           files: turn.files || [],
+          ...(turn.branch ? { branch: turn.branch } : {}),
           auto: Boolean(turn.auto),
           cont: Boolean(turn.cont),
           promptAt: turn.t,

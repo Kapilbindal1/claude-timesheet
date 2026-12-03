@@ -1,6 +1,5 @@
-import { describeDays } from './days-off.mjs';
 import { recentErrors } from './paths.mjs';
-import { readState } from './store.mjs';
+import { readState, isPaused } from './store.mjs';
 import { pendingSegments, projectAliases, resolveAlias } from './review.mjs';
 import { readLink } from './google/account.mjs';
 import { listEventDates, readEvents } from './events.mjs';
@@ -50,12 +49,21 @@ export function buildStatus(dataDir, { now = Date.now(), cwd = process.cwd() } =
 
   const trackingLine = !state.tracking
     ? 'Tracking: OFF (run /timesheet:start to turn it on)'
+    : isPaused(state, now)
+      ? `Tracking: PAUSED ${state.paused.until ? `until ${new Date(state.paused.until).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}` : '(run /timesheet:resume to carry on)'}`
     : state.ignored.includes(here.id)
       ? `Tracking: ON, but this project (${hereName}) is ignored`
       : `Tracking: ON · this project: ${hereName}`;
   const link = readLink(dataDir);
-  const off = Array.isArray(state.settings.daysOff) ? `Days off: ${describeDays(state.settings.daysOff)}` : 'Days off: not set yet (asked at your first /timesheet:submit)';
-  lines.push(trackingLine, link?.email ? `Google: connected as ${link.email}` : 'Google: not connected (run /timesheet:login)', off, '');
+  const hours = Number(state.settings.autoHours) > 0 ? Number(state.settings.autoHours) : 0;
+  const next = hours && state.auto?.since ? (state.auto.retryAt || state.auto.since + hours * 3600000) : null;
+  const last = state.auto?.last;
+  const auto = !hours
+    ? 'Automatic submit: off (run /timesheet:submit to write to your sheet)'
+    : `Automatic submit: every ${hours}h`
+      + (last?.ok ? ` · last ${fmtDuration(now - last.at)} ago` : '')
+      + (next ? ` · next ${next <= now ? 'on your next prompt' : `in about ${fmtDuration(next - now)}`}` : '');
+  lines.push(trackingLine, link?.email ? `Google: connected as ${link.email}` : 'Google: not connected (run /timesheet:login)', auto, '');
 
   const todays = blocks.filter((b) => b.date === today);
   lines.push(`Today, ${formatDate(today)}`);
@@ -83,7 +91,7 @@ export function buildStatus(dataDir, { now = Date.now(), cwd = process.cwd() } =
     const total = todays.reduce((sum, b) => sum + duration(b), 0);
     const wall = unionMs(todays.map((b) => [b.start, b.end]));
     lines.push('', `  Total ${fmtDuration(total)}` + (wall < total ? ` · wall-clock ${fmtDuration(wall)} (parallel sessions)` : ''));
-    lines.push('  Features are provisional until you run /timesheet:submit.');
+    lines.push('  Features are provisional until the work is submitted.');
   }
 
   const pending = pendingGroups(pendingSegments(dataDir, now));
@@ -97,6 +105,8 @@ export function buildStatus(dataDir, { now = Date.now(), cwd = process.cwd() } =
     const earlier = pending.filter((g) => g.date !== today);
     for (const g of earlier) lines.push(`  ${formatDate(g.date)}  ${g.name}  ${fmtDuration(g.ms)}`);
   }
+  const heldBack = Object.keys(state.parked).length;
+  if (heldBack) lines.push(`Held back: ${heldBack} piece${heldBack === 1 ? '' : 's'} of work that look${heldBack === 1 ? 's' : ''} personal or unclear. Run /timesheet:submit to publish or leave ${heldBack === 1 ? 'it' : 'them'} out.`);
   const problems = recentErrors(dataDir, now - 24 * 3600000).length;
   if (problems) lines.push('', `⚠ ${problems} problem${problems === 1 ? '' : 's'} logged in the last day. Run /timesheet:doctor to see ${problems === 1 ? 'it' : 'them'}.`);
   return lines.join('\n');

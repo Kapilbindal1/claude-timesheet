@@ -3,13 +3,12 @@ import { readState, readSubmitted, readFeatures, readDraft, writeDraft } from '.
 import { listEventDates, readEvents } from './events.mjs';
 import { deriveSegments } from './blocks.mjs';
 import { redact, cleanTitle, cleanDescription } from './redact.mjs';
-import { readDaysOff, isDayOff, readDayLabels } from './days-off.mjs';
+import { readDaysOff, isDayOff } from './days-off.mjs';
 import { localDate, shiftDate, formatDate, fmtDuration, localTime, unionMs } from './time.mjs';
 
 const PROMPT_CHARS = 300;
 const REPLY_CHARS = 240;
 const FILES_MAX = 6;
-const PARALLEL_SLACK_MS = 15 * 60000;
 const RECENT_DAYS = 14;
 const HISTORY_MAX = 50;
 const SMALL_MS = 30 * 60000;
@@ -92,7 +91,7 @@ export function suggestProjectName(raw) {
   return words.map((w) => (ACRONYMS.has(w.toLowerCase()) ? w.toUpperCase() : w[0].toUpperCase() + w.slice(1))).join(' ').slice(0, 60);
 }
 
-export function startReview(dataDir, now = Date.now(), exclude = new Set(), { fresh = false, from = null, to = null, narrow = false } = {}) {
+export function startReview(dataDir, now = Date.now(), exclude = new Set(), { fresh = false, from = null, to = null, narrow = false, includeLive = true, auto = false } = {}) {
   const state = readState(dataDir);
   const prev = fresh ? null : readDraft(dataDir);
   const keep = prev && prev.version === 1 && prev.classified ? prev : null;
@@ -101,7 +100,7 @@ export function startReview(dataDir, now = Date.now(), exclude = new Set(), { fr
     const date = keep?.segments[s.id]?.date || s.date;
     return (!from || date >= from) && (!to || date <= to);
   };
-  const all = pendingSegments(dataDir, now, exclude, { includeLive: true });
+  const all = pendingSegments(dataDir, now, exclude, { includeLive });
   const segs = all.filter(inScope);
   const outside = all.filter((s) => !inScope(s) && !isOwnCommand(s.prompt));
   // Reviewing fewer days than an unfinished review holds would throw away the changes made on the
@@ -125,6 +124,7 @@ export function startReview(dataDir, now = Date.now(), exclude = new Set(), { fr
     history: keep?.history || [],
     newProjects: [],
     parallelOk: keep?.parallelOk || [],
+    ...(auto ? { auto: true } : {}),
   };
   for (const s of segs) {
     if (isOwnCommand(s.prompt)) { draft.handled.push(s.id); continue; }
@@ -142,6 +142,7 @@ export function startReview(dataDir, now = Date.now(), exclude = new Set(), { fr
       prompt: promptText(s),
       ...(s.reply ? { reply: redact(s.reply).replace(/\s+/g, ' ').trim().slice(0, REPLY_CHARS) } : {}),
       ...(s.files?.length ? { files: s.files.slice(0, FILES_MAX) } : {}),
+      ...(s.branch ? { branch: s.branch } : {}),
       blockId: s.blockId,
     };
     if (keep?.assign[s.id]) draft.assign[s.id] = keep.assign[s.id];
@@ -198,29 +199,13 @@ function makePages(draft, known) {
   return pages;
 }
 
-function requireDraft(dataDir, now = Date.now()) {
+function requireDraft(dataDir) {
   const draft = requireDraftRaw(dataDir);
   draft.daysOff = readDaysOff(dataDir);
-  draft.knownProjects = readState(dataDir).renames;
-  draft.gaps = quietDays(dataDir, draft, now);
+  const state = readState(dataDir);
+  draft.knownProjects = state.renames;
+  draft.parked = state.parked;
   return draft;
-}
-
-// Working days (not days off) with no tracked work at all and no answer yet, from the first
-// day in this review up to yesterday (at most 31 days back).
-function quietDays(dataDir, draft, now) {
-  const dates = Object.values(draft.segments).map((s) => s.date).sort();
-  if (!dates.length) return [];
-  const yesterday = shiftDate(localDate(now), -1);
-  let d = [dates[0], shiftDate(localDate(now), -31)].sort().pop();
-  const worked = new Set([...listEventDates(dataDir), ...dates]);
-  const labels = readDayLabels(dataDir);
-  const off = draft.daysOff || [6, 0];
-  const out = [];
-  for (; d <= yesterday; d = shiftDate(d, 1)) {
-    if (!worked.has(d) && !labels[d] && !isDayOff(d, off)) out.push(d);
-  }
-  return out;
 }
 
 function requireDraftRaw(dataDir) {
@@ -264,6 +249,7 @@ export function classifierInput(dataDir, now = Date.now(), { page = 1 } = {}) {
           prompt: s.prompt,
           ...(s.reply ? { reply: s.reply } : {}),
           ...(s.files ? { files: s.files } : {}),
+          ...(s.branch ? { branch: s.branch } : {}),
         };
       });
     return {
@@ -343,7 +329,7 @@ export function saveClassification(dataDir, result, now = Date.now()) {
           existing: recent.has(fid),
         };
       }
-      if (f.personal === true) draft.features[fid].personal = true;
+      if (f.personal === true || own.some((id) => draft.parked?.[id])) draft.features[fid].personal = true;
       if (f.key !== undefined && f.key !== null) keys.set(String(f.key), fid);
       saved.push([fid, f, project]);
       for (const id of own) { draft.assign[id] = fid; accepted++; }
@@ -371,6 +357,9 @@ export function saveClassification(dataDir, result, now = Date.now()) {
   return { accepted, remaining };
 }
 
+// Logged time is real time rounded up to the next 15 minutes.
+export const roundUp15 = (ms) => Math.max(15, Math.ceil(Math.round(ms / 60000) / 15) * 15);
+
 export function buildRows(draft) {
   const { join, names } = projectJoins(draft);
   const groups = new Map();
@@ -386,7 +375,7 @@ export function buildRows(draft) {
     const f = draft.features[g.fid];
     g.segs.sort((a, b) => a.start - b.start);
     const realMs = unionMs(g.segs.map((s) => [s.start, s.end]));
-    const suggested = Math.max(15, Math.round(realMs / 60000 / 15) * 15);
+    const suggested = roundUp15(realMs);
     return {
       key: g.key,
       featureId: g.fid,
@@ -468,29 +457,18 @@ export function renderTable(draft) {
   const raw = [...new Set(rows.flatMap((r) => r.segments.map((x) => x.project)))];
   const fresh = raw.filter((id) => (draft.newProjects || []).includes(id) && draft.projects[id]);
   if (fresh.length) {
-    out.push(`**New project${fresh.length === 1 ? '' : 's'}: confirm the name${fresh.length === 1 ? '' : 's'}**`, '', '| Name in your sheet | Found in |', '|---|---|');
-    for (const id of fresh) {
-      const joinsKnown = join[id] !== id && draft.knownProjects?.[join[id]];
-      const whole = groups.find((g) => g.whole && g.source === join[id]);
-      const hint = whole ? ` (looks like part of ${names[join[whole.list[0].sug.project]]}, see below)` : '';
-      out.push(`| ${cell(draft.projects[id])}${joinsKnown ? ' (existing tab)' : ''}${cell(hint)} | ${cell(id.startsWith('name:') ? 'added in this review' : id)} |`);
-    }
-    out.push('', 'Each name becomes a tab in your Google Sheet. Keep it, or tell me a better one.');
-    if (raw.some((id) => join[id] !== id && (fresh.includes(id) || fresh.includes(join[id])))) {
-      out.push('Places with the same name are one project and share one tab. Rename one to keep them apart.');
-    }
-    out.push('');
+    const list = [...new Set(fresh.map((id) => names[join[id]]))].map(cell);
+    out.push(`New project tab${list.length === 1 ? '' : 's'}: ${list.join(', ')}.`, '');
   }
   if (groups.length) out.push(...renderSuggestions(draft, groups));
   const dates = [...new Set(rows.map((r) => r.date))];
   let allReal = 0;
   let allLog = 0;
-  const parallel = [];
   for (const date of dates) {
     const dayRows = rows.filter((r) => r.date === date);
     out.push(`**${formatDate(date)}**${dayRows[0].dayOff ? ' · day off' : ''}`, '', '| # | Project | Feature | Description | Real | Log |', '|---|---|---|---|---|---|');
     for (const r of dayRows) {
-      out.push(`| ${r.n}${r.lowConfidence ? ' ⚠' : ''} | ${cell(r.projectName)} | ${cell(r.title)}${r.personal ? ' (personal?)' : ''} | ${cell(r.description)} | ${fmtDuration(r.realMs)} | ${fmtMinutes(r.logMinutes)} |`);
+      out.push(`| ${r.n}${r.lowConfidence ? ' ⚠' : ''} | ${cell(r.projectName)} | ${cell(r.title)}${r.personal ? ' (held back)' : ''} | ${cell(r.description)} | ${fmtDuration(r.realMs)} | ${fmtMinutes(r.logMinutes)} |`);
     }
     const real = dayRows.reduce((a, r) => a + r.realMs, 0);
     const log = dayRows.reduce((a, r) => a + r.logMinutes, 0);
@@ -498,31 +476,14 @@ export function renderTable(draft) {
     allLog += log;
     const wall = unionMs(dayRows.flatMap((r) => r.segments.map((s) => [s.start, s.end])));
     out.push('', `Day total: real ${fmtDuration(real)} · log ${fmtMinutes(log)}`);
-    if (real > wall + 60000) out.push(`Note: real time is more than the ${fmtDuration(wall)} you actually worked this day, because sessions ran in parallel.`);
-    const clock = Math.max(15, Math.round(wall / 60000 / 15) * 15);
-    if (real > wall + 60000 && log * 60000 > wall + PARALLEL_SLACK_MS && log > clock && !(draft.parallelOk || []).includes(date)) parallel.push({ date, log, clock });
+    if (real > wall + 60000) out.push(`Sessions ran in parallel this day: ${fmtDuration(wall)} by the clock, each session's time is counted.`);
     out.push('');
   }
   if (dates.length > 1) out.push(`**All days: real ${fmtDuration(allReal)} · log ${fmtMinutes(allLog)}**`, '');
   if (rows.some((r) => r.lowConfidence)) out.push('⚠ = unsure grouping, worth a check.');
   const personal = rows.filter((r) => r.personal).map((r) => r.n);
   if (personal.length) {
-    out.push('', `**Looks personal, not work:** row${personal.length === 1 ? '' : 's'} ${personal.join(', ')}. Drop ${personal.length === 1 ? 'it' : 'them'}, or keep ${personal.length === 1 ? 'it' : 'them'}?`);
-  }
-  for (const p of parallel) {
-    out.push('', `**Parallel sessions on ${formatDate(p.date)}:** ${fmtMinutes(p.log)} would be logged, but the day's work spans ${fmtMinutes(p.clock)} by the clock. Keep ${fmtMinutes(p.log)}, or log ${fmtMinutes(p.clock)} for the day?`);
-  }
-  if (draft.gaps?.length) {
-    out.push('', `**No work recorded on:** ${draft.gaps.map(formatDate).join('; ')}. Holiday, leave, or just ${draft.gaps.length === 1 ? 'a day' : 'days'} without Claude work?`);
-  }
-  if (!draft.daysOff) {
-    out.push('', '**Your days off are not set.** Which days of the week do you usually not work (for example Saturday and Sunday)? They get their own colour in your sheet.');
-  } else {
-    const off = rows.filter((r) => r.dayOff);
-    if (off.length) {
-      const list = off.map((r) => r.n);
-      out.push('', `**Work on a day off:** row${list.length === 1 ? '' : 's'} ${list.join(', ')}. Keep ${list.length === 1 ? 'it' : 'them'} on ${list.length === 1 ? 'that day' : 'those days'}, or move ${list.length === 1 ? 'it' : 'them'} to another day?`);
-    }
+    out.push('', `**Held back (looks personal or unclear):** row${personal.length === 1 ? '' : 's'} ${personal.join(', ')}. Publish ${personal.length === 1 ? 'it' : 'them'} to the timesheet, or leave ${personal.length === 1 ? 'it' : 'them'} out?`);
   }
   return out.join('\n').trim();
 }

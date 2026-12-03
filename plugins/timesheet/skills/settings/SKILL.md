@@ -1,6 +1,6 @@
 ---
-description: Show or change timesheet settings - the idle gap (minutes of pause that still count as work) and your usual days off.
-argument-hint: "[idle <minutes> | days-off <days>]"
+description: Show or change timesheet settings - how often your timesheet is submitted automatically (every 24 hours unless changed, or off), the idle gap (minutes of pause that still count as work) and your days off.
+argument-hint: "[auto <hours|off> | idle <minutes> | days-off <days>]"
 disable-model-invocation: true
 allowed-tools: Bash(node *) PowerShell(node *)
 ---
