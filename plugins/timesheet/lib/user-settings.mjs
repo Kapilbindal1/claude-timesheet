@@ -73,13 +73,19 @@ export function installStatusline(dataDir, mode) {
 
 export const OWN_TOOLS_RULE = 'mcp__plugin_timesheet_timesheet__*';
 
-export function ownToolsAllowed() {
-  const allow = readSettings().permissions?.allow;
-  return Array.isArray(allow) && allow.includes(OWN_TOOLS_RULE);
+// Earlier versions added a permission rule for the plugin's own tools. The plugin has no tools of
+// its own any more, so the rule is taken out again.
+export function dropOldToolsRule() {
+  const settings = readSettings();
+  const allow = settings.permissions?.allow;
+  if (!Array.isArray(allow) || !allow.includes(OWN_TOOLS_RULE)) return false;
+  settings.permissions.allow = allow.filter((r) => r !== OWN_TOOLS_RULE);
+  writeJsonAtomic(settingsPath(), settings);
+  return true;
 }
 
 // Undoes what /timesheet:start changed in the user's settings: the status line goes back to what it
-// was before (or is removed), and the permission rule for the plugin's own tools is taken out.
+// was before (or is removed). A permission rule left by an earlier version is taken out too.
 export function removeFromSettings(dataDir) {
   const settings = readSettings();
   const done = [];
@@ -98,18 +104,8 @@ export function removeFromSettings(dataDir) {
   const allow = settings.permissions?.allow;
   if (Array.isArray(allow) && allow.includes(OWN_TOOLS_RULE)) {
     settings.permissions.allow = allow.filter((r) => r !== OWN_TOOLS_RULE);
-    done.push("Permissions: the rule that allowed Timesheet's own tools is removed.");
+    done.push('Permissions: the rule an earlier version added for its own tools is removed.');
   }
   if (done.length) writeJsonAtomic(settingsPath(), settings);
   return done;
-}
-
-export function allowOwnTools() {
-  const settings = readSettings();
-  settings.permissions ||= {};
-  const allow = Array.isArray(settings.permissions.allow) ? settings.permissions.allow : [];
-  if (allow.includes(OWN_TOOLS_RULE)) return false;
-  settings.permissions.allow = [...allow, OWN_TOOLS_RULE];
-  writeJsonAtomic(settingsPath(), settings);
-  return true;
 }

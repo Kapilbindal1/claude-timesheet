@@ -3,20 +3,20 @@ import path from 'node:path';
 import { eventsDir } from './paths.mjs';
 import { listEventDates } from './events.mjs';
 import { readState, updateState, readSubmitted, writeJsonAtomic } from './store.mjs';
-import { pendingSegments } from './review.mjs';
+import { pendingSegments } from './pending.mjs';
 import { localDate, shiftDate } from './time.mjs';
 
 export const KEEP_DAYS = 30;
 
-// Deletes activity logs older than 30 days once everything in them is submitted.
-// Work not yet submitted is never deleted, and nothing runs while a submit is unconfirmed.
+// Deletes activity logs older than 30 days once everything in them is written to a timesheet.
+// Work not yet written is never deleted, and nothing runs while a write is unfinished.
 export function purgeOldLogs(dataDir, now = Date.now(), { force = false } = {}) {
   const today = localDate(now);
   if (!force && readState(dataDir).lastPurge === today) return { deleted: [] };
-  if (fs.existsSync(path.join(dataDir, 'submit-journal.json'))) return { deleted: [] };
+  if (fs.existsSync(path.join(dataDir, 'sync-journal.json'))) return { deleted: [] };
 
   const cutoff = shiftDate(today, -KEEP_DAYS);
-  const pending = pendingSegments(dataDir, now, new Set(), { includeIgnored: true }).map((s) => s.date).sort();
+  const pending = pendingSegments(dataDir, now, { includeIgnored: true, includeLive: true }).map((s) => s.date).sort();
   // A day's log can hold the start of work that continues into the next day, so keep one extra day.
   const keepFrom = pending.length ? [cutoff, shiftDate(pending[0], -1)].sort()[0] : cutoff;
   const deleted = [];

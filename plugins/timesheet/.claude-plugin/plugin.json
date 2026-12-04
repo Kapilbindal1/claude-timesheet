@@ -1,8 +1,8 @@
 {
   "name": "timesheet",
   "displayName": "Timesheet",
-  "version": "0.3.0",
-  "description": "Tracks time per project and feature, then lets you review and submit it to Google Sheets",
+  "version": "0.4.0",
+  "description": "Tracks the time you spend with Claude Code and fills a timesheet inside each project, automatically",
   "icon": "./assets/icon.png",
   "author": {
     "name": "Kapil Bindal (Innow8Apps)"
@@ -13,14 +13,6 @@
   "keywords": [
     "timesheet",
     "time-tracking",
-    "google-sheets"
-  ],
-  "network": {
-    "hosts": [
-      "accounts.google.com",
-      "oauth2.googleapis.com",
-      "www.googleapis.com",
-      "sheets.googleapis.com"
-    ]
-  }
+    "csv"
+  ]
 }

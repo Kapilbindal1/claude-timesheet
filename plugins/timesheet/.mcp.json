@@ -1,8 +1,0 @@
-{
-  "mcpServers": {
-    "timesheet": {
-      "command": "node",
-      "args": ["${CLAUDE_PLUGIN_ROOT}/scripts/server.mjs", "--data", "${CLAUDE_PLUGIN_DATA}"]
-    }
-  }
-}

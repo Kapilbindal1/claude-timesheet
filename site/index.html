@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Timesheet for Claude Code</title>
-<meta name="description" content="Timesheet tracks the time you spend working with Claude Code, per project and feature, and writes it to a timesheet in your own Google Drive.">
+<meta name="description" content="Timesheet tracks the time you spend working with Claude Code and fills a timesheet inside each project, automatically. No sign-in, no timers.">
 <link rel="icon" href="icon.svg" type="image/svg+xml">
 <link rel="stylesheet" href="style.css">
 </head>
@@ -17,7 +17,7 @@
   <section class="hero">
     <img src="icon.svg" alt="Timesheet icon">
     <h1>Timesheet for Claude Code</h1>
-    <p class="lead">Tracks the time you spend working with Claude Code, per project and per feature, without timers. Review it in the chat, then send it to a timesheet in your own Google Drive.</p>
+    <p class="lead">Tracks the time you spend working with Claude Code and fills a timesheet inside each project, by itself. No timers, no sign-in, no questions. Export a month to Google Sheets when you need to share it.</p>
   </section>
 
   <h2>Install</h2>
@@ -29,33 +29,32 @@
 
   <h2>How it works</h2>
   <ul class="steps">
-    <li><b>1. Tracking</b>Every Claude Code session on your computer is tracked, in any project you haven't ignored. The status line shows when it's on.</li>
-    <li><b>2. Work blocks</b>Time counts from each prompt until Claude finishes. Gaps longer than 10 minutes are not counted.</li>
-    <li><b>3. Automatic submit</b>Every 24 hours your work is grouped into features with a title, short description and time, and written to your sheet. Nothing to fill in. <code>/timesheet:submit</code> does it at once.</li>
-    <li><b>4. Submit</b>Confirmed rows go to Google Sheets: one file per month, with a Summary tab and a tab per project.</li>
+    <li><b>1. Tracking</b>Every Claude Code session on your computer is tracked. Time counts from each prompt until Claude finishes; gaps longer than 10 minutes are not counted.</li>
+    <li><b>2. Which project</b>Work is matched to a project by the files Claude reads and edits, not by where the session was started. One terminal working across several projects, a worktree, or a plain folder of documents all work.</li>
+    <li><b>3. The timesheet</b>When a session ends, the work is grouped into entries with a title, short description, type and time, and written to <code>.timesheet/2026-12.csv</code> inside the project. One file per month, kept out of git.</li>
+    <li><b>4. Export</b><code>/timesheet:export</code> builds one spreadsheet for a month from every project, with a Summary tab and a tab per project, and uploads it to your Google Drive as a Google Sheet, through the Google Drive connector already connected to your Claude account. Exporting the same month again replaces the earlier file.</li>
   </ul>
-  <p>Entries go only to your own Google Drive. Anything that looks personal is held back until you say so.</p>
+  <p>Small pieces of related work are joined into one entry. General chat that belongs to no project is written nowhere.</p>
 
   <h2>Commands</h2>
   <div class="card">
     <table>
-      <tr><td><code>/timesheet:start</code></td><td>Turn tracking on for every session on this computer</td></tr>
-      <tr><td><code>/timesheet:stop</code></td><td>Submit pending work, then turn tracking off</td></tr>
-      <tr><td><code>/timesheet:status</code></td><td>Today's time per project and what is still pending</td></tr>
-      <tr><td><code>/timesheet:submit</code></td><td>Submit tracked work to Google Sheets now (add <code>review</code> to check the rows first)</td></tr>
-      <tr><td><code>/timesheet:edit</code></td><td>Change an entry already in the sheet, in plain words</td></tr>
+      <tr><td><code>/timesheet:start</code></td><td>Turn tracking on, or carry on after a pause</td></tr>
+      <tr><td><code>/timesheet:pause</code></td><td>Pause tracking until you start again, or for a set time</td></tr>
+      <tr><td><code>/timesheet:stop</code></td><td>Write pending work to the timesheets, then turn tracking off</td></tr>
+      <tr><td><code>/timesheet:status</code></td><td>Today's time per project and what is not yet written</td></tr>
+      <tr><td><code>/timesheet:standup</code></td><td>Your last working day and today so far, ready for standup</td></tr>
+      <tr><td><code>/timesheet:edit</code></td><td>Change, move or remove an entry, in plain words</td></tr>
       <tr><td><code>/timesheet:add</code></td><td>Add work done outside Claude Code, like a meeting or a call</td></tr>
-      <tr><td><code>/timesheet:standup</code></td><td>What you did on your last working day, ready for standup</td></tr>
-      <tr><td><code>/timesheet:pause</code></td><td>Pause tracking; <code>/timesheet:resume</code> carries on</td></tr>
-      <tr><td><code>/timesheet:ignore</code></td><td>Stop tracking the current project</td></tr>
-      <tr><td><code>/timesheet:unignore</code></td><td>Track the current project again</td></tr>
-      <tr><td><code>/timesheet:login</code></td><td>Connect your Google account</td></tr>
-      <tr><td><code>/timesheet:logout</code></td><td>Disconnect your Google account on this computer</td></tr>
+      <tr><td><code>/timesheet:export</code></td><td>Upload a month of every project's timesheet to Google Drive as one Google Sheet</td></tr>
+      <tr><td><code>/timesheet:ignore</code></td><td>Stop tracking the current project; <code>undo</code> tracks it again</td></tr>
+      <tr><td><code>/timesheet:doctor</code></td><td>Check that tracking is working</td></tr>
+      <tr><td><code>/timesheet:uninstall</code></td><td>Put your Claude Code settings back before removing the plugin</td></tr>
     </table>
   </div>
 
   <h2>Your data</h2>
-  <p>There is no Timesheet server, no analytics and no telemetry. Your activity stays on your computer, and your timesheets live in your own Google Drive. Timesheet uses the <code>drive.file</code> permission, so it can only see the files it created. Read the full <a href="privacy/">privacy policy</a>.</p>
+  <p>There is no Timesheet server, no analytics and no telemetry, and the plugin has no sign-in. Your activity and your timesheets stay on your computer. They reach Google only when you run an export, through the Google Drive connector you connected yourself, and the export opens no other file in your Drive. Read the full <a href="privacy/">privacy policy</a>.</p>
 </main>
 <footer>
   Made by Innow8Apps · <a href="privacy/">Privacy policy</a> · <a href="terms/">Terms</a> · <a href="https://github.com/Kapilbindal1/claude-timesheet">Source code</a> · MIT licence · <a href="mailto:kbindal@innow8apps.com">kbindal@innow8apps.com</a><br>

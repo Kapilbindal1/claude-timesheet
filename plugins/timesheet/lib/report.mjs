@@ -1,112 +1,75 @@
 import { recentErrors } from './paths.mjs';
-import { readState, isPaused } from './store.mjs';
-import { pendingSegments, projectAliases, resolveAlias } from './review.mjs';
-import { readLink } from './google/account.mjs';
-import { listEventDates, readEvents } from './events.mjs';
-import { deriveBlocks, duration } from './blocks.mjs';
-import { resolveProject } from './project.mjs';
+import { readState, isPaused, readUnmatched } from './store.mjs';
+import { allSegments, pendingSegments, isOwnCommand } from './pending.mjs';
+import { projectName, resolveProject } from './project.mjs';
 import { localDate, formatDate, fmtDuration, unionMs } from './time.mjs';
 
 const LABEL_MAX = 60;
+const NONE = 'Not matched to a project';
 
-function label(prompts) {
-  const pick = prompts.find((p) => p.text.trim() && !p.text.trim().startsWith('/')) || prompts[0];
-  const text = (pick?.text || '').replace(/\s+/g, ' ').trim();
-  if (!text) return '(no prompt text)';
-  return text.length > LABEL_MAX ? text.slice(0, LABEL_MAX - 1) + '…' : text;
-}
-
-export function loadBlocks(dataDir, now = Date.now()) {
-  const state = readState(dataDir);
-  const events = readEvents(dataDir, listEventDates(dataDir));
-  const blocks = deriveBlocks(events, { idleMs: state.settings.idleMinutes * 60000, now })
-    .filter((b) => duration(b) > 0);
-  const aliases = projectAliases(state, events);
-  for (const b of blocks) {
-    b.project = resolveAlias(aliases, b.project);
-    b.name = state.renames[b.project] || b.name || b.project;
-  }
-  return { state, blocks };
-}
-
-export function pendingGroups(segments) {
-  const groups = new Map();
-  for (const b of segments) {
-    if (/^\s*\/timesheet:/.test(b.prompt || '')) continue;
-    const key = `${b.date}\u0000${b.project}`;
-    if (!groups.has(key)) groups.set(key, { date: b.date, project: b.project, name: b.name, ms: 0 });
-    groups.get(key).ms += b.end - b.start;
-  }
-  return [...groups.values()].sort((a, b) => a.date.localeCompare(b.date) || b.ms - a.ms);
+function label(text) {
+  const t = String(text || '').replace(/\s+/g, ' ').trim();
+  if (!t) return '(no prompt text)';
+  return t.length > LABEL_MAX ? t.slice(0, LABEL_MAX - 1) + '…' : t;
 }
 
 export function buildStatus(dataDir, { now = Date.now(), cwd = process.cwd() } = {}) {
-  const { state, blocks } = loadBlocks(dataDir, now);
+  const { state, segments } = allSegments(dataDir, now);
   const today = localDate(now);
   const here = resolveProject(cwd);
-  const hereName = state.renames[here.id] || here.name;
   const lines = [];
 
-  const trackingLine = !state.tracking
+  lines.push(!state.tracking
     ? 'Tracking: OFF (run /timesheet:start to turn it on)'
     : isPaused(state, now)
-      ? `Tracking: PAUSED ${state.paused.until ? `until ${new Date(state.paused.until).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}` : '(run /timesheet:resume to carry on)'}`
-    : state.ignored.includes(here.id)
-      ? `Tracking: ON, but this project (${hereName}) is ignored`
-      : `Tracking: ON · this project: ${hereName}`;
-  const link = readLink(dataDir);
-  const hours = Number(state.settings.autoHours) > 0 ? Number(state.settings.autoHours) : 0;
-  const next = hours && state.auto?.since ? (state.auto.retryAt || state.auto.since + hours * 3600000) : null;
-  const last = state.auto?.last;
-  const auto = !hours
-    ? 'Automatic submit: off (run /timesheet:submit to write to your sheet)'
-    : `Automatic submit: every ${hours}h`
-      + (last?.ok ? ` · last ${fmtDuration(now - last.at)} ago` : '')
-      + (next ? ` · next ${next <= now ? 'on your next prompt' : `in about ${fmtDuration(next - now)}`}` : '');
-  lines.push(trackingLine, link?.email ? `Google: connected as ${link.email}` : 'Google: not connected (run /timesheet:login)', auto, '');
+      ? `Tracking: PAUSED ${state.paused.until ? `until ${new Date(state.paused.until).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}` : '(run /timesheet:start to carry on)'}`
+      : here.root && state.ignored.includes(here.root)
+        ? `Tracking: ON, but this project (${here.name}) is ignored`
+        : `Tracking: ON · this folder: ${here.root ? here.name : 'not a project (work is matched by the files it touches)'}`);
+  const last = state.sync.last;
+  lines.push(`Timesheets: written at the end and start of each session, at most once an hour${last?.ok ? ` · last written ${fmtDuration(now - last.at)} ago` : ''}`, '');
 
-  const todays = blocks.filter((b) => b.date === today);
+  const todays = segments.filter((s) => s.date === today && s.end > s.start && !isOwnCommand(s.prompt) && !(s.project && state.ignored.includes(s.project)));
   lines.push(`Today, ${formatDate(today)}`);
   if (!todays.length) {
     lines.push('  No tracked work yet.');
   } else {
     const projects = new Map();
-    for (const b of todays) {
-      if (!projects.has(b.project)) projects.set(b.project, { name: b.name, ms: 0, sessions: new Map() });
-      const p = projects.get(b.project);
-      p.ms += duration(b);
-      if (!p.sessions.has(b.session)) p.sessions.set(b.session, { ms: 0, prompts: [], live: false });
-      const s = p.sessions.get(b.session);
-      s.ms += duration(b);
-      s.prompts.push(...b.prompts);
-      s.live ||= b.live;
+    for (const s of todays) {
+      const key = s.project || '';
+      if (!projects.has(key)) projects.set(key, { name: s.project ? projectName(s.project) : NONE, ms: 0, sessions: new Map() });
+      const p = projects.get(key);
+      p.ms += s.end - s.start;
+      if (!p.sessions.has(s.session)) p.sessions.set(s.session, { ms: 0, first: '', live: false });
+      const x = p.sessions.get(s.session);
+      x.ms += s.end - s.start;
+      if (!x.first && s.prompt.trim() && !s.prompt.trim().startsWith('/')) x.first = s.prompt;
+      x.live ||= s.live;
     }
     const width = Math.max(...[...projects.values()].map((p) => p.name.length), 10);
     for (const p of [...projects.values()].sort((a, b) => b.ms - a.ms)) {
       lines.push(`  ${p.name.padEnd(width)}  ${fmtDuration(p.ms)}`);
-      for (const s of [...p.sessions.values()].sort((a, b) => b.ms - a.ms)) {
-        lines.push(`    • ${label(s.prompts)}  (${fmtDuration(s.ms)}${s.live ? ', in progress' : ''})`);
-      }
+      for (const x of [...p.sessions.values()].sort((a, b) => b.ms - a.ms)) lines.push(`    • ${label(x.first)}  (${fmtDuration(x.ms)}${x.live ? ', in progress' : ''})`);
     }
-    const total = todays.reduce((sum, b) => sum + duration(b), 0);
-    const wall = unionMs(todays.map((b) => [b.start, b.end]));
-    lines.push('', `  Total ${fmtDuration(total)}` + (wall < total ? ` · wall-clock ${fmtDuration(wall)} (parallel sessions)` : ''));
-    lines.push('  Features are provisional until the work is submitted.');
+    const total = todays.reduce((sum, s) => sum + (s.end - s.start), 0);
+    const wall = unionMs(todays.map((s) => [s.start, s.end]));
+    lines.push('', `  Total ${fmtDuration(total)}` + (wall < total - 60000 ? ` · ${fmtDuration(wall)} by the clock (sessions ran side by side)` : ''));
   }
 
-  const pending = pendingGroups(pendingSegments(dataDir, now));
+  const pending = pendingSegments(dataDir, now).filter((s) => !isOwnCommand(s.prompt));
   lines.push('');
-  if (!pending.length) {
-    lines.push('Pending: nothing waiting to be submitted.');
-  } else {
-    const ms = pending.reduce((sum, g) => sum + g.ms, 0);
-    const days = new Set(pending.map((g) => g.date)).size;
-    lines.push(`Pending: ${pending.length} project-day${pending.length === 1 ? '' : 's'} not yet submitted (${fmtDuration(ms)} across ${days} day${days === 1 ? '' : 's'})`);
-    const earlier = pending.filter((g) => g.date !== today);
-    for (const g of earlier) lines.push(`  ${formatDate(g.date)}  ${g.name}  ${fmtDuration(g.ms)}`);
+  if (!pending.length) lines.push('Not yet in a timesheet: nothing, everything finished is written.');
+  else {
+    const ms = pending.reduce((sum, s) => sum + (s.end - s.start), 0);
+    const names = [...new Set(pending.map((s) => (s.project ? projectName(s.project) : NONE)))];
+    lines.push(`Not yet in a timesheet: ${fmtDuration(ms)} (${names.join(', ')}). It is written at the next session end or start, or now with /timesheet:standup.`);
   }
-  const heldBack = Object.keys(state.parked).length;
-  if (heldBack) lines.push(`Held back: ${heldBack} piece${heldBack === 1 ? '' : 's'} of work that look${heldBack === 1 ? 's' : ''} personal or unclear. Run /timesheet:submit to publish or leave ${heldBack === 1 ? 'it' : 'them'} out.`);
+  const loose = readUnmatched(dataDir).filter((u) => u.date === today);
+  if (loose.length) {
+    lines.push(`Left out today (talk that matched no project): ${fmtDuration(loose.reduce((a, u) => a + u.minutes, 0) * 60000)}. If some was project work, add it with /timesheet:add.`);
+    for (const u of loose.slice(-5)) lines.push(`    • ${label(u.text)}  (${fmtDuration(u.minutes * 60000)})`);
+  }
+  if (last && !last.ok && last.reason !== 'busy') lines.push('', `⚠ The last write did not finish (${last.message || last.reason}). It is tried again by itself; nothing is lost.`);
   const problems = recentErrors(dataDir, now - 24 * 3600000).length;
   if (problems) lines.push('', `⚠ ${problems} problem${problems === 1 ? '' : 's'} logged in the last day. Run /timesheet:doctor to see ${problems === 1 ? 'it' : 'them'}.`);
   return lines.join('\n');

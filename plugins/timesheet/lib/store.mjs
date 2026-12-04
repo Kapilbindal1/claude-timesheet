@@ -5,9 +5,8 @@ import { ensurePrivateDir } from './paths.mjs';
 const STATE_DEFAULTS = {
   tracking: false,
   ignored: [],
-  renames: {},
-  aliases: {},
-  settings: { idleMinutes: 10, autoHours: 24 },
+  projects: {},
+  settings: { idleMinutes: 10 },
 };
 
 function readJson(file) {
@@ -36,9 +35,8 @@ export function readState(dataDir) {
     ...STATE_DEFAULTS,
     ...s,
     ignored: Array.isArray(s.ignored) ? s.ignored : [],
-    renames: s.renames && typeof s.renames === 'object' ? s.renames : {},
-    aliases: s.aliases && typeof s.aliases === 'object' ? s.aliases : {},
-    parked: s.parked && typeof s.parked === 'object' ? s.parked : {},
+    projects: s.projects && typeof s.projects === 'object' ? s.projects : {},
+    sync: s.sync && typeof s.sync === 'object' ? s.sync : {},
     settings: { ...STATE_DEFAULTS.settings, ...(s.settings || {}) },
   };
 }
@@ -65,10 +63,9 @@ export function readFeatures(dataDir) {
   return s.features && typeof s.features === 'object' ? s.features : {};
 }
 
-export function readDraft(dataDir) {
-  return readJson(path.join(dataDir, 'review.json'));
+export function readUnmatched(dataDir) {
+  const s = readJson(path.join(dataDir, 'unmatched.json'));
+  return Array.isArray(s?.items) ? s.items : [];
 }
 
-export function writeDraft(dataDir, draft) {
-  writeJsonAtomic(path.join(dataDir, 'review.json'), draft);
-}
+export const readJsonFile = readJson;

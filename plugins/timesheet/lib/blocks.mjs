@@ -1,6 +1,6 @@
 import crypto from 'node:crypto';
-import { localDate, nextLocalMidnight, startOfLocalDay } from './time.mjs';
-import { isClaudeNotesDir } from './project.mjs';
+import { localDate, nextLocalMidnight } from './time.mjs';
+import { projectRoot } from './project.mjs';
 
 export const DEFAULT_IDLE_MS = 10 * 60 * 1000;
 
@@ -8,8 +8,31 @@ export const DEFAULT_IDLE_MS = 10 * 60 * 1000;
 const AUTO_RE = /^\s*(?:<agent-message\b|<task-notification\b|<system-reminder>|\[SYSTEM NOTIFICATION)/;
 export const isAutoPrompt = (ev) => ev.a === 1 || AUTO_RE.test(ev.x || '');
 
-export function blockId(session, start) {
-  return 'b_' + crypto.createHash('sha1').update(`${session}:${start}`).digest('hex').slice(0, 12);
+// The project of the folder a prompt was typed in ('' when that folder belongs to none). Older
+// logs stored a repository id there, so their folder is looked up again.
+const homes = new Map();
+function homeOf(ev) {
+  if (ev.v >= 2) return ev.p || '';
+  if (!ev.c) return '';
+  if (!homes.has(ev.c)) homes.set(ev.c, projectRoot(ev.c, ev.c) || '');
+  return homes.get(ev.c);
+}
+
+// Which project each turn belongs to. Files decide: the project whose files were edited most, else
+// read most. A turn that touched no project's files (plain talk) goes with the turn before it in the
+// same stretch of work, else the one after it, else the folder the session is in.
+function placeTurns(block) {
+  for (const turn of block.turns) {
+    const best = Object.entries(turn.dirs).sort((a, b) => b[1].edits - a[1].edits || b[1].touches - a[1].touches)[0];
+    turn.project = best ? best[0] : null;
+  }
+  let last = null;
+  for (const turn of block.turns) {
+    if (turn.project) last = turn.project;
+    else if (last) turn.project = last;
+  }
+  const first = block.turns.find((t) => t.project)?.project || null;
+  for (const turn of block.turns) turn.project ||= first || turn.home || null;
 }
 
 function sessionBlocks(events, idleMs, now) {
@@ -17,7 +40,6 @@ function sessionBlocks(events, idleMs, now) {
   let block = null;
   let turn = null;
   let lastEnd = null;
-  let lastProject = null;
 
   const closeTurn = (end) => {
     turn.end = Math.max(turn.t, end);
@@ -41,17 +63,15 @@ function sessionBlocks(events, idleMs, now) {
     const b = block;
     closeTurn(waitAt);
     closeBlock();
-    block = { session: b.session, project: b.project, name: b.name, start: ev.t, end: ev.t, prompts: [], turns: [], live: false };
-    turn = { t: ev.t, text: prev.text, auto: prev.auto, cont: true, last: ev.t, end: ev.t, live: false, files: [] };
+    block = { session: b.session, project: b.project, start: ev.t, end: ev.t, prompts: [], turns: [], live: false };
+    turn = { t: ev.t, text: prev.text, auto: prev.auto, cont: true, last: ev.t, end: ev.t, live: false, files: [], home: prev.home, dirs: {} };
     block.turns.push(turn);
   };
 
   for (const ev of events) {
     switch (ev.e) {
       case 'prompt': {
-        const inherit = lastProject && isClaudeNotesDir(ev.c);
-        const project = inherit ? lastProject.id : ev.p;
-        if (!inherit) lastProject = { id: ev.p, name: ev.n };
+        const project = homeOf(ev);
         if (turn) closeTurn(turn.last);
         if (block && (project !== block.project || ev.t - lastEnd > idleMs)) closeBlock();
         const auto = isAutoPrompt(ev);
@@ -63,18 +83,25 @@ function sessionBlocks(events, idleMs, now) {
           break;
         }
         if (!block) {
-          block = { session: ev.s, project, name: inherit ? lastProject.name : ev.n, start: ev.t, end: ev.t, prompts: [], turns: [], live: false };
+          block = { session: ev.s, project, start: ev.t, end: ev.t, prompts: [], turns: [], live: false };
         }
-        if (ev.n && !inherit) block.name = ev.n;
         const text = auto ? '' : ev.x || '';
         if (!auto) block.prompts.push({ t: ev.t, text });
-        turn = { t: ev.t, text, auto, last: ev.t, end: ev.t, live: false, files: [], ...(ev.b ? { branch: ev.b } : {}) };
+        turn = { t: ev.t, text, auto, last: ev.t, end: ev.t, live: false, files: [], home: project, dirs: {}, ...(ev.b ? { branch: ev.b } : {}) };
         block.turns.push(turn);
         break;
       }
       case 'beat':
         resume(ev);
-        if (turn && ev.f && !turn.files.includes(ev.f) && turn.files.length < 12) turn.files.push(ev.f);
+        if (turn) {
+          const dir = ev.d !== undefined ? ev.d : turn.home;
+          if (dir) {
+            const seen = turn.dirs[dir] ||= { edits: 0, touches: 0, files: [] };
+            seen.touches++;
+            if (ev.w || (ev.f && ev.d === undefined)) seen.edits++;
+            if (ev.f && !seen.files.includes(ev.f) && seen.files.length < 12) seen.files.push(ev.f);
+          }
+        }
         if (turn && ev.t >= turn.last) {
           turn.last = ev.t;
           block.end = Math.max(block.end, ev.t);
@@ -116,27 +143,6 @@ function sessionBlocks(events, idleMs, now) {
   return blocks;
 }
 
-function splitAtMidnight(block) {
-  const pieces = [];
-  let start = block.start;
-  while (start < block.end) {
-    const end = Math.min(block.end, nextLocalMidnight(start));
-    pieces.push({
-      id: blockId(block.session, start),
-      session: block.session,
-      project: block.project,
-      name: block.name,
-      date: localDate(start),
-      start,
-      end,
-      prompts: block.prompts.filter((p) => p.t >= start && (p.t < end || end === block.end)),
-      live: block.live && end === block.end,
-    });
-    start = end;
-  }
-  return pieces;
-}
-
 function rawBlocks(events, idleMs, now) {
   const bySession = new Map();
   for (const ev of events) {
@@ -151,10 +157,6 @@ function rawBlocks(events, idleMs, now) {
   return out;
 }
 
-export function deriveBlocks(events, { idleMs = DEFAULT_IDLE_MS, now = Date.now() } = {}) {
-  return rawBlocks(events, idleMs, now).flatMap(splitAtMidnight).sort((a, b) => a.start - b.start);
-}
-
 export function segmentId(session, promptT, piece) {
   return 's_' + crypto.createHash('sha1').update(`${session}:${promptT}:${piece}`).digest('hex').slice(0, 12);
 }
@@ -162,6 +164,7 @@ export function segmentId(session, promptT, piece) {
 export function deriveSegments(events, { idleMs = DEFAULT_IDLE_MS, now = Date.now() } = {}) {
   const out = [];
   for (const block of rawBlocks(events, idleMs, now)) {
+    placeTurns(block);
     block.turns.forEach((turn, i) => {
       let start = i === 0 ? turn.t : block.turns[i - 1].end;
       const end = turn.end;
@@ -171,19 +174,17 @@ export function deriveSegments(events, { idleMs = DEFAULT_IDLE_MS, now = Date.no
         out.push({
           id: segmentId(block.session, turn.t, piece),
           session: block.session,
-          project: block.project,
-          name: block.name,
+          project: turn.project,
           date: localDate(start),
           start,
           end: cut,
           prompt: turn.text,
           reply: turn.reply || '',
-          files: turn.files || [],
+          files: turn.project ? turn.dirs[turn.project]?.files || [] : [],
           ...(turn.branch ? { branch: turn.branch } : {}),
           auto: Boolean(turn.auto),
           cont: Boolean(turn.cont),
           promptAt: turn.t,
-          blockId: blockId(block.session, Math.max(block.start, startOfLocalDay(start))),
           live: turn.live && cut === end,
         });
         start = cut;

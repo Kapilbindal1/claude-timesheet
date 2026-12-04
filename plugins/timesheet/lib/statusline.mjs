@@ -19,12 +19,7 @@ function readStdin() {
 }
 
 function timesheet(input) {
-  const state = readJson(path.join(dataDir, 'state.json'));
-  const auto = Number(state?.settings?.autoHours ?? 24) > 0;
-  const held = auto ? Object.keys(state?.parked || {}).length > 0 : state?.reviewFlag?.needed;
-  const signIn = auto && state?.auto?.last?.reason === 'signin';
-  const flag = signIn ? ` ${AMBER}(sign-in needed)${RESET}` : held ? ` ${AMBER}(review needed)${RESET}` : '';
-  return status(state, input) + flag;
+  return status(readJson(path.join(dataDir, 'state.json')), input);
 }
 
 function status(state, input) {
@@ -32,7 +27,8 @@ function status(state, input) {
   if (state.paused && (!state.paused.until || Date.now() < state.paused.until)) return `${AMBER}⏸ Timesheet paused${RESET}`;
   const cwd = input?.workspace?.current_dir || input?.cwd || process.cwd();
   try {
-    if (Array.isArray(state.ignored) && state.ignored.includes(resolveProject(cwd).id)) {
+    const root = resolveProject(cwd).root;
+    if (root && Array.isArray(state.ignored) && state.ignored.includes(root)) {
       return `${GREY}○ Timesheet inactive · ignored project${RESET}`;
     }
   } catch {}
