@@ -1,19 +1,7 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512">
-  <rect width="512" height="512" rx="112" fill="#0F766E"/>
-  <rect x="96" y="112" width="248" height="296" rx="28" fill="#CCFBF1"/>
-  <rect x="96" y="112" width="248" height="64" rx="28" fill="#99F6E4"/>
-  <rect x="96" y="148" width="248" height="28" fill="#99F6E4"/>
-  <g stroke="#5EEAD4" stroke-width="10" stroke-linecap="round">
-    <line x1="128" y1="224" x2="232" y2="224"/>
-    <line x1="128" y1="272" x2="208" y2="272"/>
-    <line x1="128" y1="320" x2="196" y2="320"/>
-    <line x1="128" y1="368" x2="184" y2="368"/>
-  </g>
-  <circle cx="330" cy="330" r="110" fill="#0F766E"/>
-  <circle cx="330" cy="330" r="92" fill="#FFFFFF"/>
-  <g stroke="#0F766E" stroke-width="16" stroke-linecap="round">
-    <line x1="330" y1="330" x2="330" y2="272"/>
-    <line x1="330" y1="330" x2="370" y2="352"/>
-  </g>
-  <circle cx="330" cy="330" r="12" fill="#0F766E"/>
+  <rect width="512" height="512" rx="116" fill="#0B0F14"/>
+  <rect x="112" y="136" width="288" height="60" rx="30" fill="#2DD4BF"/>
+  <rect x="112" y="226" width="208" height="60" rx="30" fill="#2DD4BF" opacity=".6"/>
+  <rect x="112" y="316" width="128" height="60" rx="30" fill="#2DD4BF" opacity=".32"/>
+  <circle cx="370" cy="346" r="30" fill="#F1F5F9"/>
 </svg>
