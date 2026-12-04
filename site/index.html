@@ -6,59 +6,584 @@
 <title>Timesheet for Claude Code</title>
 <meta name="description" content="Timesheet tracks the time you spend working with Claude Code and fills a timesheet inside each project, automatically. No sign-in, no timers.">
 <link rel="icon" href="icon.svg" type="image/svg+xml">
-<link rel="stylesheet" href="style.css">
+<style>
+:root{--bg:#060B14;--bg2:#0A1220;--card:#0E1828;--line:#1B2A40;--text:#E6F1FF;--muted:#8CA0BC;--teal:#2DD4BF;--teal2:#5EEAD4;--indigo:#818CF8;--amber:#FBBF24;--pink:#F472B6;--mono:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}
+*{box-sizing:border-box}
+html{scroll-behavior:smooth}
+body{margin:0;background:var(--bg);color:var(--text);font:16px/1.6 Inter,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;overflow-x:hidden}
+a{color:var(--teal2);text-decoration:none}
+a:hover{text-decoration:underline}
+#sky{position:fixed;inset:0;width:100%;height:100%;z-index:-2}
+.glow{position:fixed;z-index:-1;width:60vw;height:60vw;border-radius:50%;filter:blur(120px);opacity:.16;pointer-events:none}
+.glow.a{background:var(--teal);top:-25vw;left:-15vw}
+.glow.b{background:var(--indigo);bottom:-30vw;right:-20vw}
+.wrap{max-width:1120px;margin:0 auto;padding:0 24px}
+header.top{position:sticky;top:0;z-index:20;backdrop-filter:blur(14px);background:rgba(6,11,20,.72);border-bottom:1px solid rgba(27,42,64,.7)}
+header.top .wrap{display:flex;align-items:center;justify-content:space-between;height:64px}
+.brand{display:flex;align-items:center;gap:10px;font-weight:650;color:var(--text)}
+.brand img{width:30px;height:30px}
+nav a{margin-left:22px;font-size:14.5px;color:var(--muted)}
+nav a:hover{color:var(--teal2);text-decoration:none}
+.pill{display:inline-flex;align-items:center;gap:8px;border:1px solid var(--line);background:rgba(14,24,40,.7);border-radius:999px;padding:6px 14px;font-size:13.5px;color:var(--muted)}
+.dot{width:8px;height:8px;border-radius:50%;background:var(--teal);box-shadow:0 0 12px var(--teal);animation:pulse 2s infinite}
+@keyframes pulse{50%{opacity:.35}}
+.hero{display:grid;grid-template-columns:1.05fr 1fr;gap:48px;align-items:center;padding:84px 0 72px}
+h1{font-size:clamp(38px,5.4vw,64px);line-height:1.04;letter-spacing:-.03em;margin:22px 0 18px}
+.grad{background:linear-gradient(100deg,var(--teal2),var(--indigo) 70%);-webkit-background-clip:text;background-clip:text;color:transparent}
+.lead{font-size:19px;color:var(--muted);max-width:520px;margin:0 0 28px}
+.install{position:relative;background:#050A12;border:1px solid var(--line);border-radius:14px;padding:16px 18px;font:14px/1.8 var(--mono);color:#C9D7EA;max-width:520px}
+.install span{color:var(--teal2)}
+.copy{position:absolute;bottom:10px;right:10px;border:1px solid var(--line);background:var(--card);color:var(--muted);border-radius:8px;padding:5px 10px;font:12.5px Inter,system-ui,sans-serif;cursor:pointer}
+.copy:hover,.copy:focus-visible{color:var(--teal2);border-color:var(--teal)}
+.note{font-size:13.5px;color:var(--muted);margin-top:12px}
+.term{background:#050A12;border:1px solid var(--line);border-radius:16px;box-shadow:0 30px 80px rgba(0,0,0,.55),0 0 0 1px rgba(45,212,191,.06);overflow:hidden}
+.term .bar{display:flex;gap:7px;align-items:center;padding:12px 14px;border-bottom:1px solid var(--line);background:#081120}
+.term .bar i{width:11px;height:11px;border-radius:50%;background:#24344D}
+.term .bar b{margin-left:10px;font:500 12.5px var(--mono);color:var(--muted)}
+.term pre{margin:0;padding:18px 18px 8px;min-height:292px;font:13.5px/1.75 var(--mono);color:#C9D7EA;white-space:pre-wrap}
+.term .status{display:flex;justify-content:space-between;padding:9px 16px;border-top:1px solid var(--line);font:12.5px var(--mono);color:var(--muted)}
+.term .status em{font-style:normal;color:var(--teal2)}
+.c-p{color:var(--indigo)}.c-t{color:var(--teal2)}.c-m{color:#5F7391}.c-a{color:var(--amber)}
+.caret{display:inline-block;width:8px;height:15px;background:var(--teal2);vertical-align:-2px;animation:pulse 1s steps(1) infinite}
+section{padding:76px 0}
+.eyebrow{font:600 12.5px var(--mono);letter-spacing:.16em;text-transform:uppercase;color:var(--teal2)}
+h2{font-size:clamp(28px,3.4vw,40px);line-height:1.12;letter-spacing:-.02em;margin:10px 0 14px}
+.sub{color:var(--muted);max-width:640px;font-size:17.5px;margin:0 0 36px}
+.card{background:linear-gradient(180deg,rgba(14,24,40,.92),rgba(10,18,32,.92));border:1px solid var(--line);border-radius:18px;padding:24px}
+.reveal{opacity:0;transform:translateY(22px);transition:opacity .7s ease,transform .7s ease}
+.reveal.in{opacity:1;transform:none}
+.flow{display:grid;grid-template-columns:repeat(4,1fr);gap:16px}
+.step{position:relative;cursor:pointer;transition:border-color .25s,transform .25s}
+.step:hover,.step.on{border-color:var(--teal);transform:translateY(-3px)}
+.step svg{width:100%;height:110px;display:block;margin-bottom:14px}
+.step h3{margin:0 0 6px;font-size:17px}
+.step p{margin:0;color:var(--muted);font-size:14.5px}
+.step .n{position:absolute;top:16px;right:18px;font:600 12px var(--mono);color:#3D5273}
+.demo{display:grid;grid-template-columns:1fr 1.15fr;gap:20px}
+.prompts button{display:block;width:100%;text-align:left;background:#081120;border:1px solid var(--line);color:var(--text);border-radius:12px;padding:13px 15px;margin-bottom:10px;font:14.5px/1.45 Inter,system-ui,sans-serif;cursor:pointer;transition:border-color .2s}
+.prompts button:hover,.prompts button:focus-visible{border-color:var(--indigo)}
+.prompts button.on{border-color:var(--teal);box-shadow:0 0 0 1px var(--teal) inset}
+.prompts small{display:block;color:var(--muted);font:12px var(--mono);margin-bottom:3px}
+.calls{font:13px/1.9 var(--mono);color:#C9D7EA;min-height:104px}
+.calls div{opacity:0;animation:fade .4s forwards}
+@keyframes fade{to{opacity:1}}
+.folders{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin-top:16px}
+.folder{border:1px solid var(--line);border-radius:12px;padding:12px;background:#081120;transition:all .35s}
+.folder b{display:block;font-size:14px}
+.folder span{font:12px var(--mono);color:var(--muted)}
+.folder.hit{border-color:var(--teal);background:rgba(45,212,191,.09);box-shadow:0 0 26px rgba(45,212,191,.16)}
+.folder.none.hit{border-color:var(--pink);background:rgba(244,114,182,.08);box-shadow:none}
+.verdict{margin-top:14px;font-size:14.5px;color:var(--muted)}
+.verdict b{color:var(--text)}
+.sheetbox{padding:0;overflow:hidden}
+.tabs{display:flex;gap:4px;padding:12px 12px 0;background:#081120;border-bottom:1px solid var(--line);flex-wrap:wrap}
+.tabs button{border:1px solid transparent;border-bottom:none;background:none;color:var(--muted);padding:9px 14px;border-radius:10px 10px 0 0;font:500 14px Inter,system-ui,sans-serif;cursor:pointer}
+.tabs button i{display:inline-block;width:9px;height:9px;border-radius:3px;margin-right:8px}
+.tabs button.on{background:#fff;color:#1F2937}
+.tabs .sp{flex:1}
+.tabs .view{border:1px solid var(--line);border-radius:999px;margin-bottom:8px;padding:6px 13px;font-size:13px}
+.tabs .view.on{background:var(--teal);color:#042F2E;border-color:var(--teal)}
+.sheet{background:#fff;color:#1F2937;overflow:auto;max-height:440px}
+.sheet table{border-collapse:collapse;width:100%;min-width:720px;font:13px/1.45 Inter,system-ui,sans-serif}
+.sheet th{position:sticky;top:0;background:#1E293B;color:#fff;text-align:left;padding:10px 12px;font-weight:700}
+.sheet td{padding:8px 12px;border-bottom:1px solid #E2E8F0;vertical-align:middle}
+.sheet .tot td{background:#EEF2FF;color:#312E81;font-weight:700;position:sticky;top:39px}
+.sheet .we td{background:#FEF3C7}
+.sheet .idle td{background:#FBEFF1}
+.sheet .d{color:#64748B;white-space:nowrap}
+.sheet .r{text-align:right;font-variant-numeric:tabular-nums}
+.sheet .b{font-weight:700}
+.sheet .m{color:#64748B}
+.csv{background:#050A12;color:#C9D7EA;font:12.5px/1.8 var(--mono);padding:18px;white-space:pre;overflow:auto;max-height:440px}
+.csv b{color:var(--teal2);font-weight:500}
+.legend{display:flex;gap:18px;flex-wrap:wrap;padding:12px 16px;font-size:13px;color:var(--muted);background:#081120;border-top:1px solid var(--line)}
+.legend i{display:inline-block;width:12px;height:12px;border-radius:3px;margin-right:7px;vertical-align:-1px}
+.two{display:grid;grid-template-columns:1fr 1fr;gap:20px}
+.rule label{display:block;font-size:14px;color:var(--muted);margin-bottom:8px}
+input[type=range]{width:100%;accent-color:var(--teal)}
+.big{font:650 44px/1 Inter,system-ui,sans-serif;letter-spacing:-.02em}
+.big small{font-size:16px;color:var(--muted);font-weight:500;margin-left:6px}
+.toggle{display:flex;gap:8px;margin:16px 0}
+.toggle button{flex:1;background:#081120;border:1px solid var(--line);color:var(--muted);border-radius:10px;padding:10px;font:14px Inter,system-ui,sans-serif;cursor:pointer}
+.toggle button.on{border-color:var(--teal);color:var(--teal2)}
+.out{border-left:3px solid var(--teal);padding:6px 0 6px 14px;margin-top:14px;color:var(--text);font-size:15px}
+.bars{display:flex;align-items:flex-end;gap:14px;height:120px;margin-top:40px}
+.bars div{flex:1;border-radius:8px 8px 0 0;position:relative;transition:height .3s}
+.bars div span{position:absolute;top:-24px;left:0;right:0;text-align:center;font:12.5px var(--mono);color:var(--muted)}
+.grid3{display:grid;grid-template-columns:repeat(3,1fr);gap:16px}
+.feat svg{width:34px;height:34px;margin-bottom:12px}
+.feat h3{margin:0 0 6px;font-size:17px}
+.feat p{margin:0;color:var(--muted);font-size:14.5px}
+.cmds{display:grid;grid-template-columns:300px 1fr;gap:20px}
+.cmdlist button{display:block;width:100%;text-align:left;background:none;border:1px solid transparent;color:var(--muted);border-radius:10px;padding:9px 12px;font:14px var(--mono);cursor:pointer}
+.cmdlist button:hover,.cmdlist button:focus-visible{color:var(--text)}
+.cmdlist button.on{border-color:var(--line);background:#081120;color:var(--teal2)}
+.cmdout h3{margin:0 0 6px;font:600 18px var(--mono);color:var(--teal2)}
+.cmdout p{color:var(--muted);margin:0 0 14px}
+.cmdout pre{margin:0;background:#050A12;border:1px solid var(--line);border-radius:12px;padding:16px;font:13px/1.75 var(--mono);color:#C9D7EA;white-space:pre-wrap;min-height:150px}
+.priv svg{width:100%;height:auto;display:block}
+details{border-bottom:1px solid var(--line);padding:16px 2px}
+summary{cursor:pointer;font-weight:600;font-size:16.5px;list-style:none;display:flex;justify-content:space-between;gap:16px}
+summary::after{content:"+";color:var(--teal2);font:400 22px/1 var(--mono)}
+details[open] summary::after{content:"–"}
+details p{color:var(--muted);margin:10px 0 0;max-width:760px}
+.cta{text-align:center;padding:64px 24px;border:1px solid var(--line);border-radius:24px;background:radial-gradient(600px 240px at 50% 0,rgba(45,212,191,.14),transparent),var(--card)}
+.btn{display:inline-block;background:linear-gradient(100deg,var(--teal),#34D399);color:#042F2E;font-weight:650;padding:13px 24px;border-radius:12px;margin:8px 6px}
+.btn.ghost{background:none;border:1px solid var(--line);color:var(--text)}
+.btn:hover{text-decoration:none;filter:brightness(1.08)}
+footer{padding:36px 0 56px;color:var(--muted);font-size:14px;text-align:center}
+footer a{color:var(--muted)}
+:focus-visible{outline:2px solid var(--teal2);outline-offset:2px}
+@media (max-width:920px){.hero,.demo,.two,.cmds{grid-template-columns:1fr}.flow{grid-template-columns:1fr 1fr}.grid3{grid-template-columns:1fr 1fr}nav a.hide{display:none}}
+.hero>*,.demo>*,.two>*,.cmds>*,.flow>*,.grid3>*{min-width:0}
+.install,.term pre,.cmdout pre,.calls{overflow-wrap:anywhere}
+@media (max-width:560px){.flow,.grid3,.folders{grid-template-columns:1fr}nav a{margin-left:14px}.hero{padding:48px 0 40px}section{padding:52px 0}.wrap{padding:0 18px}}
+@media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}.reveal{opacity:1;transform:none}.calls div{opacity:1}html{scroll-behavior:auto}}
+</style>
 </head>
 <body>
-<header>
-  <a class="brand" href="./"><img src="icon.svg" alt=""><span>Timesheet</span></a>
-  <nav><a href="privacy/">Privacy</a><a href="terms/">Terms</a><a href="https://github.com/Kapilbindal1/claude-timesheet">GitHub</a></nav>
-</header>
-<main>
-  <section class="hero">
-    <img src="icon.svg" alt="Timesheet icon">
-    <h1>Timesheet for Claude Code</h1>
-    <p class="lead">Tracks the time you spend working with Claude Code and fills a timesheet inside each project, by itself. No timers, no sign-in, no questions. Export a month to Google Sheets when you need to share it.</p>
-  </section>
+<canvas id="sky" aria-hidden="true"></canvas>
+<div class="glow a"></div><div class="glow b"></div>
 
-  <h2>Install</h2>
-  <p>In Claude Code, run:</p>
-<pre><code>/plugin marketplace add Kapilbindal1/claude-timesheet
-/plugin install timesheet@claude-timesheet
-/timesheet:start</code></pre>
-  <p class="muted">Needs Node.js 18 or later. Works on macOS, Linux and Windows.</p>
-
-  <h2>How it works</h2>
-  <ul class="steps">
-    <li><b>1. Tracking</b>Every Claude Code session on your computer is tracked. Time counts from each prompt until Claude finishes; gaps longer than 10 minutes are not counted.</li>
-    <li><b>2. Which project</b>Work is matched to a project by the files Claude reads and edits, not by where the session was started. One terminal working across several projects, a worktree, or a plain folder of documents all work.</li>
-    <li><b>3. The timesheet</b>When a session ends, the work is grouped into entries with a title, short description, type and time, and written to <code>.timesheet/2026-12.csv</code> inside the project. One file per month, kept out of git.</li>
-    <li><b>4. Export</b><code>/timesheet:export</code> builds one spreadsheet for a month from every project, with a Summary tab and a tab per project, and uploads it to your Google Drive as a Google Sheet, through the Google Drive connector already connected to your Claude account. Exporting the same month again replaces the earlier file.</li>
-  </ul>
-  <p>Small pieces of related work are joined into one entry. General chat that belongs to no project is written nowhere.</p>
-
-  <h2>Commands</h2>
-  <div class="card">
-    <table>
-      <tr><td><code>/timesheet:start</code></td><td>Turn tracking on, or carry on after a pause</td></tr>
-      <tr><td><code>/timesheet:pause</code></td><td>Pause tracking until you start again, or for a set time</td></tr>
-      <tr><td><code>/timesheet:stop</code></td><td>Write pending work to the timesheets, then turn tracking off</td></tr>
-      <tr><td><code>/timesheet:status</code></td><td>Today's time per project and what is not yet written</td></tr>
-      <tr><td><code>/timesheet:standup</code></td><td>Your last working day and today so far, ready for standup</td></tr>
-      <tr><td><code>/timesheet:edit</code></td><td>Change, move or remove an entry, in plain words</td></tr>
-      <tr><td><code>/timesheet:add</code></td><td>Add work done outside Claude Code, like a meeting or a call</td></tr>
-      <tr><td><code>/timesheet:export</code></td><td>Upload a month of every project's timesheet to Google Drive as one Google Sheet</td></tr>
-      <tr><td><code>/timesheet:ignore</code></td><td>Stop tracking the current project; <code>undo</code> tracks it again</td></tr>
-      <tr><td><code>/timesheet:doctor</code></td><td>Check that tracking is working</td></tr>
-      <tr><td><code>/timesheet:uninstall</code></td><td>Put your Claude Code settings back before removing the plugin</td></tr>
-    </table>
+<header class="top">
+  <div class="wrap">
+    <a class="brand" href="./"><img src="icon.svg" alt=""><span>Timesheet</span></a>
+    <nav>
+      <a class="hide" href="#how">How it works</a>
+      <a class="hide" href="#sheet">The sheet</a>
+      <a class="hide" href="#commands">Commands</a>
+      <a href="privacy/">Privacy</a>
+      <a href="terms/">Terms</a>
+      <a href="https://github.com/Kapilbindal1/claude-timesheet">GitHub</a>
+    </nav>
   </div>
+</header>
 
-  <h2>Your data</h2>
-  <p>There is no Timesheet server, no analytics and no telemetry, and the plugin has no sign-in. Your activity and your timesheets stay on your computer. They reach Google only when you run an export, through the Google Drive connector you connected yourself, and the export opens no other file in your Drive. Read the full <a href="privacy/">privacy policy</a>.</p>
+<main>
+<div class="wrap">
+
+<div class="hero">
+  <div>
+    <span class="pill"><span class="dot"></span>A plugin for Claude Code</span>
+    <h1>Your timesheet,<br><span class="grad">written while you work.</span></h1>
+    <p class="lead">Timesheet watches your Claude Code sessions and fills a timesheet inside each project, by itself. No timers, no sign-in, no questions.</p>
+    <div class="install" id="install">
+      <button class="copy" id="copy" type="button">Copy</button>
+      <div><span>/plugin</span> marketplace add Kapilbindal1/claude-timesheet</div>
+      <div><span>/plugin</span> install timesheet@claude-timesheet</div>
+      <div><span>/timesheet:start</span></div>
+    </div>
+    <p class="note">Run these in Claude Code. Needs Node.js 18 or later. Works on macOS, Linux and Windows.</p>
+  </div>
+  <div class="term" aria-label="An example Claude Code session being tracked">
+    <div class="bar"><i></i><i></i><i></i><b>claude — ~/code</b></div>
+    <pre id="typed" aria-live="off"></pre>
+    <div class="status"><span>~/code</span><span><em>● Timesheet active</em></span></div>
+  </div>
+</div>
+
+<section id="how">
+  <div class="reveal">
+    <div class="eyebrow">How it works</div>
+    <h2>From a prompt to a timesheet row</h2>
+    <p class="sub">Four steps, all of them on your computer.</p>
+  </div>
+  <div class="flow reveal" id="flow">
+    <div class="card step on" tabindex="0">
+      <span class="n">01</span>
+      <svg viewBox="0 0 220 110" role="img" aria-label="A prompt followed by Claude's work, measured as one block of time"><rect x="6" y="14" width="208" height="82" rx="10" fill="#081120" stroke="#1B2A40"/><rect x="20" y="30" width="96" height="9" rx="4" fill="#818CF8"/><rect x="20" y="48" width="150" height="7" rx="3" fill="#24344D"/><rect x="20" y="62" width="120" height="7" rx="3" fill="#24344D"/><rect x="20" y="80" width="180" height="5" rx="2.5" fill="#12203A"/><rect x="20" y="80" width="118" height="5" rx="2.5" fill="#2DD4BF"><animate attributeName="width" values="0;118;118" dur="3s" repeatCount="indefinite"/></rect></svg>
+      <h3>Tracking</h3>
+      <p>Time counts from each prompt until Claude finishes. A gap longer than 10 minutes is not counted.</p>
+    </div>
+    <div class="card step" tabindex="0">
+      <span class="n">02</span>
+      <svg viewBox="0 0 220 110" role="img" aria-label="Files touched in a session pointing to two different project folders"><rect x="84" y="8" width="52" height="26" rx="7" fill="#081120" stroke="#818CF8"/><text x="110" y="25" text-anchor="middle" font-size="10" fill="#818CF8" font-family="monospace">session</text><path d="M96 34 L52 70 M124 34 L168 70" stroke="#2DD4BF" stroke-width="1.6" stroke-dasharray="4 4"><animate attributeName="stroke-dashoffset" values="16;0" dur="1s" repeatCount="indefinite"/></path><path d="M22 74h22l6 6h34a4 4 0 0 1 4 4v14a4 4 0 0 1-4 4H22a4 4 0 0 1-4-4V78a4 4 0 0 1 4-4z" fill="#0E1828" stroke="#2DD4BF"/><path d="M138 74h22l6 6h34a4 4 0 0 1 4 4v14a4 4 0 0 1-4 4h-62a4 4 0 0 1-4-4V78a4 4 0 0 1 4-4z" fill="#0E1828" stroke="#2DD4BF"/><text x="53" y="97" text-anchor="middle" font-size="9" fill="#8CA0BC" font-family="monospace">shop-api</text><text x="169" y="97" text-anchor="middle" font-size="9" fill="#8CA0BC" font-family="monospace">mobile</text></svg>
+      <h3>Which project</h3>
+      <p>Work is matched to a project by the files Claude reads and edits, not by where the session was started.</p>
+    </div>
+    <div class="card step" tabindex="0">
+      <span class="n">03</span>
+      <svg viewBox="0 0 220 110" role="img" aria-label="Several small pieces of work joined into one timesheet entry"><rect x="14" y="16" width="44" height="14" rx="5" fill="#24344D"/><rect x="14" y="38" width="62" height="14" rx="5" fill="#24344D"/><rect x="14" y="60" width="36" height="14" rx="5" fill="#24344D"/><rect x="14" y="82" width="54" height="14" rx="5" fill="#24344D"/><path d="M84 23 C110 23 104 55 128 55 M84 45 C104 45 106 55 128 55 M84 67 C104 67 106 55 128 55 M84 89 C110 89 104 55 128 55" stroke="#818CF8" stroke-width="1.4" fill="none"/><rect x="130" y="36" width="78" height="38" rx="9" fill="#081120" stroke="#2DD4BF"/><rect x="140" y="46" width="48" height="6" rx="3" fill="#2DD4BF"/><rect x="140" y="58" width="58" height="5" rx="2.5" fill="#24344D"/></svg>
+      <h3>Entries</h3>
+      <p>When a session ends, the work is grouped into entries with a title, a short description, a type and the time.</p>
+    </div>
+    <div class="card step" tabindex="0">
+      <span class="n">04</span>
+      <svg viewBox="0 0 220 110" role="img" aria-label="A monthly sheet file inside a project folder"><path d="M30 20h40l10 10h110a6 6 0 0 1 6 6v54a6 6 0 0 1-6 6H30a6 6 0 0 1-6-6V26a6 6 0 0 1 6-6z" fill="#0E1828" stroke="#1B2A40"/><rect x="58" y="42" width="104" height="46" rx="6" fill="#fff"/><rect x="58" y="42" width="104" height="10" rx="5" fill="#1E293B"/><g fill="#CBD5E1"><rect x="64" y="58" width="30" height="4" rx="2"/><rect x="100" y="58" width="40" height="4" rx="2"/><rect x="64" y="67" width="30" height="4" rx="2"/><rect x="100" y="67" width="52" height="4" rx="2"/><rect x="64" y="76" width="30" height="4" rx="2"/><rect x="100" y="76" width="34" height="4" rx="2"/></g><text x="110" y="34" text-anchor="middle" font-size="9" fill="#5EEAD4" font-family="monospace">.timesheet/2026-12.csv</text></svg>
+      <h3>The sheet</h3>
+      <p>Each project gets <code>.timesheet/2026-12.csv</code>, one file per month, kept out of git.</p>
+    </div>
+  </div>
+</section>
+
+<section id="projects">
+  <div class="reveal">
+    <div class="eyebrow">Try it</div>
+    <h2>One terminal, many projects</h2>
+    <p class="sub">Start Claude anywhere. Pick a prompt below and watch where its time goes: the files decide, not the folder you started in.</p>
+  </div>
+  <div class="demo reveal">
+    <div class="prompts" id="prompts"></div>
+    <div class="card">
+      <div class="calls" id="calls"></div>
+      <div class="folders">
+        <div class="folder" data-p="shop"><b>Shop API</b><span>~/code/shop-api</span></div>
+        <div class="folder" data-p="mobile"><b>Mobile App</b><span>~/code/mobile-app</span></div>
+        <div class="folder none" data-p="none"><b>No project</b><span>written nowhere</span></div>
+      </div>
+      <p class="verdict" id="verdict"></p>
+    </div>
+  </div>
+</section>
+
+<section id="sheet">
+  <div class="reveal">
+    <div class="eyebrow">The result</div>
+    <h2>A sheet you can hand over</h2>
+    <p class="sub"><code>/timesheet:export</code> builds one Google Sheet for the month: a Summary tab and a tab per project. Switch tabs, or see the local file it is built from. The data here is an example.</p>
+  </div>
+  <div class="card sheetbox reveal">
+    <div class="tabs" id="tabs"></div>
+    <div id="sheetview"></div>
+    <div class="legend"><span><i style="background:#FEF3C7"></i>Saturday and Sunday</span><span><i style="background:#FBEFF1"></i>Past working day with no work</span><span><i style="background:#EEF2FF"></i>Month total</span></div>
+  </div>
+</section>
+
+<section id="rules">
+  <div class="reveal">
+    <div class="eyebrow">The rules</div>
+    <h2>Small work is not lost, and not scattered</h2>
+    <p class="sub">Move the slider to see how a piece of work is logged.</p>
+  </div>
+  <div class="two reveal">
+    <div class="card rule">
+      <label for="mins">Real time spent on a piece of work</label>
+      <input type="range" id="mins" min="3" max="180" value="20">
+      <div class="big" style="margin-top:14px"><span id="real">20 min</span></div>
+      <div class="toggle" role="group" aria-label="Is it related to other work that day">
+        <button type="button" id="rel" class="on">Related to other work that day</button>
+        <button type="button" id="unrel">Unrelated</button>
+      </div>
+      <div class="out" id="ruleout"></div>
+    </div>
+    <div class="card">
+      <label style="font-size:14px;color:var(--muted)">Logged time is the real time rounded up to the next 15 minutes</label>
+      <div class="bars">
+        <div id="barReal" style="background:linear-gradient(180deg,var(--indigo),#4338CA)"><span id="barRealT"></span></div>
+        <div id="barLog" style="background:linear-gradient(180deg,var(--teal2),#0F766E)"><span id="barLogT"></span></div>
+      </div>
+      <div style="display:flex;gap:14px;margin-top:8px;font-size:13px;color:var(--muted);text-align:center"><span style="flex:1">Real hours</span><span style="flex:1">Logged hours</span></div>
+      <p class="note">Both are kept in the sheet. More work on the same entry that day adds to its hours, and its description is rewritten to cover both parts.</p>
+    </div>
+  </div>
+</section>
+
+<section id="features">
+  <div class="reveal">
+    <div class="eyebrow">What you get</div>
+    <h2>Built to stay out of your way</h2>
+  </div>
+  <div class="grid3 reveal" style="margin-top:28px">
+    <div class="card feat"><svg viewBox="0 0 24 24" fill="none" stroke="#5EEAD4" stroke-width="1.7" stroke-linecap="round"><rect x="4" y="10" width="16" height="10" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/></svg><h3>No sign-in</h3><p>The plugin has no account, no server and no telemetry. It makes no network requests of its own.</p></div>
+    <div class="card feat"><svg viewBox="0 0 24 24" fill="none" stroke="#5EEAD4" stroke-width="1.7" stroke-linecap="round"><path d="M3 7h6l2 2h10v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg><h3>Any folder is a project</h3><p>A git repository, a worktree, or a plain folder of documents on your Desktop. Each gets its own sheet.</p></div>
+    <div class="card feat"><svg viewBox="0 0 24 24" fill="none" stroke="#5EEAD4" stroke-width="1.7" stroke-linecap="round"><circle cx="12" cy="12" r="8.5"/><path d="M12 7v5l3 2"/></svg><h3>No timers</h3><p>Nothing to start or stop per task. Turn it on once and it stays on across windows, restarts and days.</p></div>
+    <div class="card feat"><svg viewBox="0 0 24 24" fill="none" stroke="#5EEAD4" stroke-width="1.7" stroke-linecap="round"><path d="M4 6h16M4 12h10M4 18h7"/><circle cx="18" cy="16" r="3"/></svg><h3>Readable entries</h3><p>Short titles and one-line descriptions in English, with a type: feature, bug fix, enhancement or other.</p></div>
+    <div class="card feat"><svg viewBox="0 0 24 24" fill="none" stroke="#5EEAD4" stroke-width="1.7" stroke-linecap="round"><path d="M9 5H5v14h14v-4"/><path d="M13 3h8v8"/><path d="M21 3l-9 9"/></svg><h3>Ticket ids kept</h3><p>An id in your prompt or branch name goes at the start of the title, like <code>[SHOP-482]</code>.</p></div>
+    <div class="card feat"><svg viewBox="0 0 24 24" fill="none" stroke="#5EEAD4" stroke-width="1.7" stroke-linecap="round"><path d="M13 3L5 13h6l-1 8 8-10h-6z"/></svg><h3>Light on tokens</h3><p>One small background run groups the work when a session ends or starts, at most once an hour.</p></div>
+  </div>
+</section>
+
+<section id="commands">
+  <div class="reveal">
+    <div class="eyebrow">Commands</div>
+    <h2>Eleven commands, most of them optional</h2>
+    <p class="sub">Select one to see what it does.</p>
+  </div>
+  <div class="cmds reveal">
+    <div class="card cmdlist" id="cmdlist" style="padding:12px"></div>
+    <div class="card cmdout" id="cmdout" aria-live="polite"></div>
+  </div>
+</section>
+
+<section id="privacy-map">
+  <div class="reveal">
+    <div class="eyebrow">Your data</div>
+    <h2>What stays, and what leaves</h2>
+    <p class="sub">Everything stays on your computer unless you run an export. Then one file goes to your own Google Drive, through the connector you connected to Claude.</p>
+  </div>
+  <div class="card priv reveal">
+    <svg viewBox="0 0 1000 300" role="img" aria-label="Activity logs and project timesheets stay on your computer. Grouping runs in your own Claude Code. Only an export sends one spreadsheet to your Google Drive.">
+      <rect x="20" y="20" width="600" height="260" rx="18" fill="#081120" stroke="#1B2A40"/>
+      <text x="44" y="52" fill="#5EEAD4" font-size="15" font-family="monospace">YOUR COMPUTER</text>
+      <rect x="44" y="76" width="170" height="84" rx="12" fill="#0E1828" stroke="#24344D"/><text x="129" y="112" text-anchor="middle" fill="#E6F1FF" font-size="15">Activity log</text><text x="129" y="134" text-anchor="middle" fill="#8CA0BC" font-size="12">plugin data folder</text>
+      <rect x="244" y="76" width="170" height="84" rx="12" fill="#0E1828" stroke="#24344D"/><text x="329" y="112" text-anchor="middle" fill="#E6F1FF" font-size="15">Grouping</text><text x="329" y="134" text-anchor="middle" fill="#8CA0BC" font-size="12">your own Claude Code</text>
+      <rect x="444" y="76" width="152" height="84" rx="12" fill="#0E1828" stroke="#2DD4BF"/><text x="520" y="112" text-anchor="middle" fill="#E6F1FF" font-size="15">Timesheets</text><text x="520" y="134" text-anchor="middle" fill="#8CA0BC" font-size="12">inside each project</text>
+      <path d="M214 118h30M414 118h30" stroke="#2DD4BF" stroke-width="2" stroke-dasharray="5 5"><animate attributeName="stroke-dashoffset" values="20;0" dur="1.2s" repeatCount="indefinite"/></path>
+      <text x="44" y="204" fill="#8CA0BC" font-size="13.5">Stored: prompt text (first 2,000 characters), the start of Claude's reply,</text>
+      <text x="44" y="226" fill="#8CA0BC" font-size="13.5">edited file names and the branch name. Never file contents or commands.</text>
+      <text x="44" y="254" fill="#8CA0BC" font-size="13.5">Logs are deleted after 30 days once their work is in a timesheet.</text>
+      <path d="M596 118 C690 118 690 150 760 150" stroke="#818CF8" stroke-width="2" fill="none" stroke-dasharray="5 5"><animate attributeName="stroke-dashoffset" values="20;0" dur="1.2s" repeatCount="indefinite"/></path>
+      <text x="870" y="80" text-anchor="middle" fill="#818CF8" font-size="12.5" font-family="monospace">only on /timesheet:export</text>
+      <rect x="760" y="96" width="220" height="108" rx="16" fill="#0E1828" stroke="#818CF8"/>
+      <text x="870" y="138" text-anchor="middle" fill="#E6F1FF" font-size="16">Your Google Drive</text>
+      <text x="870" y="162" text-anchor="middle" fill="#8CA0BC" font-size="12.5">one Google Sheet per month</text>
+      <text x="870" y="182" text-anchor="middle" fill="#8CA0BC" font-size="12.5">no other file is opened</text>
+    </svg>
+  </div>
+  <p class="note reveal">The full detail is in the <a href="privacy/">privacy policy</a>.</p>
+</section>
+
+<section id="faq">
+  <div class="reveal">
+    <div class="eyebrow">Questions</div>
+    <h2>Good to know</h2>
+  </div>
+  <div class="reveal">
+    <details><summary>What counts as a project?</summary><p>A git repository (a worktree counts as its main repository). If there is none, a folder that already has a <code>.timesheet</code> folder, then a folder directly under Desktop, Documents or Downloads, then the folder the session was started in.</p></details>
+    <details><summary>What happens to general chat that belongs to no project?</summary><p>Talk that touches no files goes with the work around it in the same session. Chat that matches no project at all is written to no timesheet, and <code>/timesheet:status</code> lists it so you can see what was left out.</p></details>
+    <details><summary>Will the timesheet folder end up in my repository?</summary><p>No. The <code>.timesheet</code> folder ignores itself in git, so it is never committed and your own <code>.gitignore</code> is not touched.</p></details>
+    <details><summary>Can I change an entry?</summary><p>Yes. Use <code>/timesheet:edit</code> in plain words, or open the CSV file in any spreadsheet app and edit it. Work done outside Claude Code, like a meeting, is added with <code>/timesheet:add</code>.</p></details>
+    <details><summary>What happens when I export the same month again?</summary><p>The sheet is rebuilt from the timesheets on your computer, uploaded as a new file, and the earlier file is moved to your Drive trash. The link changes, and changes made by hand in the Google Sheet are not carried over.</p></details>
+    <details><summary>Does it use my Claude usage?</summary><p>Yes, a little. Grouping work into entries runs your own Claude Code in the background, at most once an hour, typically a few thousand tokens per run.</p></details>
+  </div>
+</section>
+
+<section>
+  <div class="cta reveal">
+    <h2 style="margin-top:0">Turn it on once. Forget about it.</h2>
+    <p class="sub" style="margin:0 auto 22px">Free and open source, under the MIT licence.</p>
+    <a class="btn" href="#install">Install</a>
+    <a class="btn ghost" href="https://github.com/Kapilbindal1/claude-timesheet">View the source</a>
+  </div>
+</section>
+
+</div>
 </main>
+
 <footer>
-  Made by Innow8Apps · <a href="privacy/">Privacy policy</a> · <a href="terms/">Terms</a> · <a href="https://github.com/Kapilbindal1/claude-timesheet">Source code</a> · MIT licence · <a href="mailto:kbindal@innow8apps.com">kbindal@innow8apps.com</a><br>
-  Timesheet is an independent plugin and is not made or endorsed by Anthropic or Google.
+  <div class="wrap">
+    Made by Innow8Apps · <a href="privacy/">Privacy policy</a> · <a href="terms/">Terms</a> · <a href="https://github.com/Kapilbindal1/claude-timesheet">Source code</a> · MIT licence · <a href="mailto:kbindal@innow8apps.com">kbindal@innow8apps.com</a><br>
+    Timesheet is an independent plugin and is not made or endorsed by Anthropic or Google.
+  </div>
 </footer>
+
+<script>
+(() => {
+  const $ = (s, el = document) => el.querySelector(s);
+  const $$ = (s, el = document) => [...el.querySelectorAll(s)];
+  const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const esc = (s) => String(s).replace(/[&<>]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c]));
+
+  // Background: slow drifting points joined by faint lines.
+  const sky = $('#sky');
+  const ctx = sky.getContext('2d');
+  let pts = [];
+  function size() {
+    sky.width = innerWidth; sky.height = innerHeight;
+    pts = Array.from({ length: Math.min(70, Math.floor(innerWidth / 22)) }, () => ({ x: Math.random() * sky.width, y: Math.random() * sky.height, vx: (Math.random() - 0.5) * 0.18, vy: (Math.random() - 0.5) * 0.18 }));
+  }
+  function draw() {
+    ctx.clearRect(0, 0, sky.width, sky.height);
+    for (const p of pts) {
+      p.x = (p.x + p.vx + sky.width) % sky.width; p.y = (p.y + p.vy + sky.height) % sky.height;
+      ctx.fillStyle = 'rgba(94,234,212,.5)'; ctx.fillRect(p.x, p.y, 1.4, 1.4);
+    }
+    for (let i = 0; i < pts.length; i++) for (let j = i + 1; j < pts.length; j++) {
+      const d = Math.hypot(pts[i].x - pts[j].x, pts[i].y - pts[j].y);
+      if (d < 130) { ctx.strokeStyle = `rgba(129,140,248,${0.13 * (1 - d / 130)})`; ctx.beginPath(); ctx.moveTo(pts[i].x, pts[i].y); ctx.lineTo(pts[j].x, pts[j].y); ctx.stroke(); }
+    }
+    if (!still) requestAnimationFrame(draw);
+  }
+  size(); draw(); addEventListener('resize', () => { size(); if (still) draw(); });
+
+  // Sections fade in as they come into view.
+  const io = new IntersectionObserver((es) => es.forEach((e) => { if (e.isIntersecting) { e.target.classList.add('in'); io.unobserve(e.target); } }), { threshold: 0.12 });
+  $$('.reveal').forEach((el) => io.observe(el));
+
+  // Copy the install commands.
+  $('#copy').addEventListener('click', async () => {
+    const text = '/plugin marketplace add Kapilbindal1/claude-timesheet\n/plugin install timesheet@claude-timesheet\n/timesheet:start';
+    try { await navigator.clipboard.writeText(text); $('#copy').textContent = 'Copied'; } catch { $('#copy').textContent = 'Select and copy'; }
+    setTimeout(() => { $('#copy').textContent = 'Copy'; }, 1800);
+  });
+
+  // The typed session in the hero.
+  const script = [
+    ['c-p', '> fix the tax rounding in checkout\n'],
+    ['c-m', '  Edit  shop-api/src/checkout/tax.js\n  Edit  shop-api/test/tax.test.js\n'],
+    ['', '  Fixed: tax is now rounded per order.\n\n'],
+    ['c-p', '> now the empty cart crash in the app\n'],
+    ['c-m', '  Read  mobile-app/src/cart/Total.tsx\n  Edit  mobile-app/src/cart/Total.tsx\n'],
+    ['', '  Guarded the total against an empty list.\n\n'],
+    ['c-t', '  ✓ Shop API     1h 35m  [SHOP-482] Fix tax rounding\n  ✓ Mobile App      35m  Fix crash on empty cart\n'],
+    ['c-a', '  written to each project\'s .timesheet\n'],
+  ];
+  const typed = $('#typed');
+  function typeAll() {
+    typed.innerHTML = '';
+    if (still) { typed.innerHTML = script.map(([c, t]) => `<span class="${c}">${esc(t)}</span>`).join(''); return; }
+    let i = 0, k = 0, span = null;
+    const caret = document.createElement('span'); caret.className = 'caret';
+    (function tick() {
+      if (i >= script.length) { setTimeout(typeAll, 6000); return; }
+      const [cls, text] = script[i];
+      if (!span) { span = document.createElement('span'); span.className = cls; typed.append(span, caret); }
+      const step = cls === 'c-p' ? 1 : 6;
+      span.textContent += text.slice(k, k + step); k += step;
+      if (k >= text.length) { i++; k = 0; span = null; setTimeout(tick, cls === 'c-p' ? 500 : 260); } else setTimeout(tick, cls === 'c-p' ? 34 : 14);
+    })();
+  }
+  typeAll();
+
+  // Step cards.
+  $$('#flow .step').forEach((s) => {
+    const on = () => { $$('#flow .step').forEach((x) => x.classList.toggle('on', x === s)); };
+    s.addEventListener('click', on); s.addEventListener('focus', on); s.addEventListener('mouseenter', on);
+  });
+
+  // "One terminal, many projects".
+  const cases = [
+    { where: 'started in ~/code', prompt: 'Fix the tax rounding in checkout', calls: ['Read  shop-api/src/checkout/tax.js', 'Edit  shop-api/src/checkout/tax.js', 'Edit  shop-api/test/tax.test.js'], hit: ['shop'], say: 'All three files are in <b>Shop API</b>, so the whole turn is logged there.' },
+    { where: 'same terminal, next prompt', prompt: 'Now guard the cart total in the app', calls: ['Read  mobile-app/src/cart/Total.tsx', 'Edit  mobile-app/src/cart/Total.tsx'], hit: ['mobile'], say: 'The session never moved, but the files are in <b>Mobile App</b>. The time goes there.' },
+    { where: 'same terminal', prompt: 'Why did we choose per-order rounding?', calls: ['(no files touched)'], hit: ['shop'], say: 'No files, so it goes with the work around it in the session: <b>Shop API</b>.' },
+    { where: 'started in ~', prompt: 'Suggest a good book on negotiation', calls: ['(no files touched)'], hit: ['none'], say: 'It matches no project, so it is <b>written to no timesheet</b>. Status lists it as left out.' },
+    { where: 'started in a worktree', prompt: 'Add the coupon endpoint', calls: ['Edit  shop-api-wt/coupons/src/routes/coupon.js', 'Edit  shop-api-wt/coupons/test/coupon.test.js'], hit: ['shop'], say: 'A worktree counts as its main repository: <b>Shop API</b>.' },
+  ];
+  const prompts = $('#prompts');
+  let timers = [];
+  function show(n) {
+    timers.forEach(clearTimeout); timers = [];
+    const c = cases[n];
+    $$('button', prompts).forEach((b, i) => b.classList.toggle('on', i === n));
+    $$('.folder').forEach((f) => f.classList.remove('hit'));
+    $('#verdict').innerHTML = '';
+    $('#calls').innerHTML = `<div class="c-p">&gt; ${esc(c.prompt)}</div>`;
+    c.calls.forEach((line, i) => timers.push(setTimeout(() => { $('#calls').insertAdjacentHTML('beforeend', `<div class="c-m">  ${esc(line)}</div>`); }, still ? 0 : 350 * (i + 1))));
+    timers.push(setTimeout(() => {
+      c.hit.forEach((h) => $(`.folder[data-p="${h}"]`).classList.add('hit'));
+      $('#verdict').innerHTML = c.say;
+    }, still ? 0 : 350 * (c.calls.length + 1)));
+  }
+  cases.forEach((c, i) => {
+    const b = document.createElement('button'); b.type = 'button';
+    b.innerHTML = `<small>${esc(c.where)}</small>${esc(c.prompt)}`;
+    b.addEventListener('click', () => show(i)); prompts.append(b);
+  });
+  show(0);
+
+  // The sheet preview, in the design of the exported Google Sheet.
+  const DAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+  const projects = [
+    { name: 'Shop API', color: '#4F46E5', rows: [
+      [1, '[SHOP-482] Fix checkout tax rounding', 'Tax was rounded per line instead of per order; fixed and added tests.', 'Bug fix', 1.58, 1.75],
+      [1, 'Add coupon endpoint', 'New endpoint to validate and apply coupon codes.', 'Feature', 0.67, 0.75],
+      [2, 'Order export to CSV', 'Background job that exports a month of orders.', 'Feature', 2.5, 2.5],
+      [4, 'Speed up product search', 'Added an index and trimmed the query.', 'Enhancement', 0.33, 0.5],
+      [7, 'Webhook retries', 'Failed webhooks are retried with a growing delay.', 'Feature', 3.1, 3.25],
+    ] },
+    { name: 'Mobile App', color: '#0D9488', rows: [
+      [2, 'Login screen redesign', 'Rebuilt the login screen with the new components.', 'Feature', 2, 2],
+      [3, 'Fix crash on empty cart', 'Guarded the cart total against an empty list.', 'Bug fix', 0.58, 0.75],
+      [4, 'Sprint planning call', 'Planning with the client team.', 'Other', 1, 1],
+    ] },
+    { name: 'Docs', color: '#D97706', rows: [
+      [3, 'Write onboarding guide', 'First draft of the developer onboarding guide.', 'Other', 0.75, 0.75],
+    ] },
+  ];
+  const TODAY = 10, LAST = 14;
+  const dateText = (d) => `${DAYS[new Date(2026, 11, d).getDay()]} ${d} Dec 2026`;
+  const weekend = (d) => [0, 6].includes(new Date(2026, 11, d).getDay());
+  const h = (n) => (n ? n.toFixed(2) : '');
+  const dayTotal = (d) => projects.reduce((a, p) => a + p.rows.filter((r) => r[0] === d).reduce((x, r) => x + r[5], 0), 0);
+  const rowClass = (d, empty) => (weekend(d) ? 'we' : empty && d < TODAY && !dayTotal(d) ? 'idle' : '');
+  function projectTab(p) {
+    let out = '<table><tr><th>Date</th><th>Title</th><th>Description</th><th class="r">Real time (h)</th><th class="r">Logged time (h)</th></tr>';
+    out += `<tr class="tot"><td>Total</td><td></td><td></td><td class="r">${h(p.rows.reduce((a, r) => a + r[4], 0))}</td><td class="r">${h(p.rows.reduce((a, r) => a + r[5], 0))}</td></tr>`;
+    for (let d = 1; d <= LAST; d++) {
+      const rows = p.rows.filter((r) => r[0] === d);
+      if (!rows.length) out += `<tr class="${rowClass(d, true)}"><td class="d">${dateText(d)}</td><td></td><td></td><td></td><td></td></tr>`;
+      rows.forEach((r, i) => { out += `<tr class="${rowClass(d, false)}"><td class="d">${i ? '' : dateText(d)}</td><td class="b">${esc(r[1])}</td><td class="m">${esc(r[2])}</td><td class="r">${h(r[4])}</td><td class="r b">${h(r[5])}</td></tr>`; });
+    }
+    return `${out}</table>`;
+  }
+  function summaryTab() {
+    const tot = (p) => p.rows.reduce((a, r) => a + r[5], 0);
+    let out = `<table><tr><th>Date</th>${projects.map((p) => `<th class="r">${p.name}</th>`).join('')}<th class="r">Total</th></tr>`;
+    out += `<tr class="tot"><td>Total</td>${projects.map((p) => `<td class="r">${h(tot(p))}</td>`).join('')}<td class="r">${h(projects.reduce((a, p) => a + tot(p), 0))}</td></tr>`;
+    for (let d = 1; d <= LAST; d++) {
+      const per = projects.map((p) => p.rows.filter((r) => r[0] === d).reduce((a, r) => a + r[5], 0));
+      const sum = per.reduce((a, b) => a + b, 0);
+      out += `<tr class="${rowClass(d, true)}"><td class="d">${dateText(d)}</td>${per.map((v) => `<td class="r">${v ? h(v) : '–'}</td>`).join('')}<td class="r b">${sum ? h(sum) : '–'}</td></tr>`;
+    }
+    return `${out}</table>`;
+  }
+  function csv(p) {
+    const q = (s) => (/[",]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s);
+    const lines = p.rows.map((r) => [`2026-12-${String(r[0]).padStart(2, '0')}`, q(r[1]), q(r[2]), r[3], r[4], r[5]].join(','));
+    return `<b># ~/code/${p.name.toLowerCase().replace(/ /g, '-')}/.timesheet/2026-12.csv</b>\n<b>Date,Title,Description,Type,Real hours,Logged hours</b>\n${esc(lines.join('\n'))}`;
+  }
+  let tab = 0, local = false;
+  function paint() {
+    const names = ['Summary', ...projects.map((p) => p.name)];
+    const colors = ['#1E293B', ...projects.map((p) => p.color)];
+    $('#tabs').innerHTML = names.map((n, i) => `<button type="button" class="${i === tab ? 'on' : ''}" data-i="${i}"><i style="background:${colors[i]}"></i>${n}</button>`).join('')
+      + `<span class="sp"></span><button type="button" class="view ${local ? '' : 'on'}" data-v="0">Google Sheet</button><button type="button" class="view ${local ? 'on' : ''}" data-v="1">Local CSV</button>`;
+    const p = projects[Math.max(0, tab - 1)];
+    $('#sheetview').innerHTML = local ? `<div class="csv">${csv(p)}</div>` : `<div class="sheet">${tab ? projectTab(p) : summaryTab()}</div>`;
+  }
+  $('#tabs').addEventListener('click', (e) => {
+    const b = e.target.closest('button'); if (!b) return;
+    if (b.dataset.i !== undefined) tab = Number(b.dataset.i);
+    if (b.dataset.v !== undefined) { local = b.dataset.v === '1'; if (local && !tab) tab = 1; }
+    paint();
+  });
+  paint();
+
+  // The 30-minute rule and the 15-minute rounding.
+  let related = true;
+  function rule() {
+    const m = Number($('#mins').value);
+    const logged = Math.max(15, Math.ceil(m / 15) * 15);
+    const text = (x) => (x >= 60 ? `${Math.floor(x / 60)}h ${String(x % 60).padStart(2, '0')}m` : `${x} min`);
+    $('#real').textContent = text(m);
+    $('#ruleout').textContent = m < 30
+      ? (related ? 'Under 30 minutes and related: it joins the related entry of that project and day, and that entry\'s description is rewritten to cover it.' : 'Under 30 minutes and unrelated: it goes into that day\'s one small-tasks row for the project, listed by name with the other quick jobs, separated by commas.')
+      : 'Thirty minutes or more: it gets its own entry.';
+    const top = Math.max(60, logged);
+    $('#barReal').style.height = `${Math.max(6, (m / top) * 100)}%`;
+    $('#barLog').style.height = `${Math.max(6, (logged / top) * 100)}%`;
+    $('#barRealT').textContent = (m / 60).toFixed(2);
+    $('#barLogT').textContent = (logged / 60).toFixed(2);
+  }
+  $('#mins').addEventListener('input', rule);
+  for (const [id, v] of [['rel', true], ['unrel', false]]) $(`#${id}`).addEventListener('click', () => { related = v; $('#rel').classList.toggle('on', v); $('#unrel').classList.toggle('on', !v); rule(); });
+  rule();
+
+  // Commands.
+  const cmds = [
+    ['start', 'Turn tracking on, or carry on after a pause.', '/timesheet:start\n\nTimesheet tracking is ON.\nEvery Claude Code session on this computer is tracked.\nEach project gets its own timesheet in a .timesheet folder.'],
+    ['pause', 'Pause tracking until you start again, or for a set time.', '/timesheet:pause 30m\n\nPaused for 30 minutes. Nothing is recorded until then.'],
+    ['stop', 'Write pending work to the timesheets, then turn tracking off.', '/timesheet:stop\n\nWrote 2 entries (1h 10m) to Shop API.\nTimesheet tracking is OFF.'],
+    ['status', "Today's time per project, what is not yet written, and talk that matched no project.", '/timesheet:status\n\nToday\n  Shop API      2h 05m\n  Mobile App       35m\nNot yet written: 20m\nLeft out (no project): 1 prompt'],
+    ['standup', 'Bring the timesheets up to date, then show your last working day and today so far.', '/timesheet:standup\n\nYesterday, Thu 3 Dec 2026 (1h 30m)\nMobile App\n- Fix crash on empty cart (45m)\nDocs\n- Write onboarding guide (45m)'],
+    ['edit', 'Change, move or remove an entry, in plain words.', "/timesheet:edit yesterday's checkout entry should be 2h\n\nChanged “Fix checkout tax rounding” to 2h 00m."],
+    ['add', 'Add work done outside Claude Code, like a meeting or a call.', '/timesheet:add 1h client call for shop api yesterday\n\nAdded “Client call” to Shop API on Thu, 3 Dec 2026: 1h 00m.'],
+    ['export', "Upload a month of every project's timesheet to Google Drive as one Google Sheet.", '/timesheet:export december\n\nTimesheet - December 2026 - Priya\nNew Google Sheet in your Drive.\n  Shop API     8.75 h\n  Mobile App   3.75 h\n  Docs         0.75 h'],
+    ['ignore', 'Stop tracking the current project; "undo" tracks it again.', '/timesheet:ignore\n\nIgnored: Side Project.\nWork on files in this project is no longer recorded.'],
+    ['doctor', 'Check that tracking and the background run are working.', '/timesheet:doctor\n\n✓ Node.js 22.11.0\n✓ Tracking is on\n✓ Status line is installed\n✓ No problems logged in the last 7 days'],
+    ['uninstall', 'Put your Claude Code settings back before removing the plugin.', '/timesheet:uninstall\n\nTracking is off.\nThe .timesheet folders inside your projects stay where they are.'],
+  ];
+  function cmd(n) {
+    $$('#cmdlist button').forEach((b, i) => b.classList.toggle('on', i === n));
+    const [name, what, sample] = cmds[n];
+    $('#cmdout').innerHTML = `<h3>/timesheet:${name}</h3><p>${esc(what)}</p><pre>${esc(sample)}</pre><p class="note">Example output.</p>`;
+  }
+  cmds.forEach(([name], i) => {
+    const b = document.createElement('button'); b.type = 'button'; b.textContent = `/timesheet:${name}`;
+    b.addEventListener('click', () => cmd(i)); $('#cmdlist').append(b);
+  });
+  cmd(0);
+})();
+</script>
 </body>
 </html>

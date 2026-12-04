@@ -108,14 +108,14 @@ function plan(dataDir, ctx, handled, now) {
         date: g.date,
         real,
         logged,
-        ...(!old || !old.title ? { title: f.title } : {}),
+        ...(!old || !old.title || ctx.retitled.has(g.fid) ? { title: f.title } : {}),
         ...(!old || !old.type ? { type: f.type } : {}),
         ...(!old || ctx.described.has(g.fid) ? { description: f.description } : {}),
         ...(ctx.personal.has(g.fid) ? { check: 'personal?' } : {}),
       },
     });
     for (const s of g.segs) segments.push({ id: s.id, end: s.end, entry: id });
-    features[g.fid] = { id: g.fid, project: f.project, title: f.title, description: f.description, type: f.type, lastDate: [f.lastDate, g.date].filter(Boolean).sort().pop() };
+    features[g.fid] = { id: g.fid, project: f.project, title: f.title, description: f.description, type: f.type, ...(f.small ? { small: true } : {}), lastDate: [f.lastDate, g.date].filter(Boolean).sort().pop() };
   }
   for (const s of [...handled, ...ctx.unmatched]) segments.push({ id: s.id, end: s.end, entry: null });
   const unmatched = ctx.unmatched.map((s) => ({

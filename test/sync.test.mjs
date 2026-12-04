@@ -213,6 +213,29 @@ test('old logs are deleted only once everything in them is written', async () =>
   assert.ok(Object.keys(readSubmitted(data).segments).length >= 1);
 });
 
+test('unrelated small tasks of a day share one row whose title and description list them', async () => {
+  const shop = project('shop');
+  const data = dataWith(turn('a', shop, at(9), 10, 'fix the readme typo', { edits: { [shop]: ['README.md'] } }));
+  const small = (title, description) => async (input) => ({
+    projects: input.projects.map((p) => ({
+      project: p.project,
+      features: [{ feature: p.features.find((f) => f.small)?.id || 'new', small: true, title, description, type: 'other', confidence: 'high', segments: p.segments.map((x) => x.id) }],
+    })),
+  });
+  await runSync(data, { now: at(10), classify: small('Fix README typo', 'Fixed a typo in the README.') });
+  assert.deepEqual(rows(data, shop).map((r) => [r.title, r.logged]), [['Fix README typo', 0.25]]);
+  for (const ev of turn('b', shop, at(14), 5, 'bump the lint version', { edits: { [shop]: ['package.json'] } })) {
+    fs.appendFileSync(path.join(data, 'events', '2026-12-03.jsonl'), JSON.stringify({ v: 2, ...ev }) + '\n');
+  }
+  let seen;
+  const list = 'Fix README typo, update lint version';
+  await runSync(data, { now: NOW, classify: async (input) => { seen = input; return small(list, 'Fixed a typo in the README, updated the lint version.')(input); } });
+  assert.equal(seen.projects[0].features[0].small, true);
+  const all = rows(data, shop);
+  assert.equal(all.length, 1);
+  assert.deepEqual([all[0].title, all[0].description, all[0].real, all[0].logged], [list, 'Fixed a typo in the README, updated the lint version.', 0.25, 0.25]);
+});
+
 test('after a reinstall, projects are found again from their .timesheet folders and an old month still exports', async () => {
   const shop = project('reinstalled-shop');
   const old = dataDir();

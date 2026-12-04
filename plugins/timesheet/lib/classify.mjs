@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { redact, cleanTitle, cleanDescription } from './redact.mjs';
+import { redact, cleanTitle, cleanDescription, cleanListTitle } from './redact.mjs';
 import { projectName } from './project.mjs';
 import { localTime, shiftDate } from './time.mjs';
 
@@ -37,6 +37,7 @@ export function makeContext(segments, { features, knownRoots, today }) {
     assign: {},
     personal: new Set(),
     described: new Set(),
+    retitled: new Set(),
     unmatched: [],
   };
 }
@@ -83,7 +84,7 @@ export function pageInput(ctx, ids) {
   return {
     projects: here.map((root) => ({
       ...head(root),
-      features: featuresOf(root).map((f) => ({ id: f.id, title: f.title, description: f.description, lastDate: f.lastDate })),
+      features: featuresOf(root).map((f) => ({ id: f.id, title: f.title, description: f.description, lastDate: f.lastDate, ...(f.small ? { small: true } : {}) })),
       segments: segs.filter((s) => s.project === root).map(view),
     })),
     unassigned: segs.filter((s) => !s.project).map(view),
@@ -107,12 +108,16 @@ export function applyPage(ctx, ids, out) {
     for (const f of Array.isArray(p.features) ? p.features : []) {
       const mine = (Array.isArray(f?.segments) ? f.segments : []).filter((id) => open.has(id) && !ctx.assign[id]);
       if (!mine.length) continue;
-      const title = cleanTitle(f.title);
+      // small: the one entry that collects a project's unrelated small tasks of a day. Its title
+      // lists them, so it is written again each time a task joins.
+      const small = f.small === true && f.personal !== true;
+      const title = small ? cleanListTitle(f.title) : cleanTitle(f.title);
       const prior = ctx.features[f.feature];
-      const reuse = prior && prior.project === root ? prior : null;
-      const twin = reuse || !title ? null : Object.values(ctx.features).find((x) => x.project === root && String(x.title).trim().toLowerCase() === title.toLowerCase());
-      const feat = reuse || twin || { id: newFeatureId(), project: root, title: title || fallbackTitle(ctx.segs[mine[0]].prompt), description: '', type: TYPES.other };
+      const reuse = prior && prior.project === root && Boolean(prior.small) === small ? prior : null;
+      const twin = reuse || !title || small ? null : Object.values(ctx.features).find((x) => x.project === root && String(x.title).trim().toLowerCase() === title.toLowerCase());
+      const feat = reuse || twin || { id: newFeatureId(), project: root, title: title || fallbackTitle(ctx.segs[mine[0]].prompt), description: '', type: TYPES.other, ...(small ? { small: true } : {}) };
       ctx.features[feat.id] = feat;
+      if (small && reuse && title) { feat.title = title; ctx.retitled.add(feat.id); }
       const description = cleanDescription(f.description);
       if (description) { feat.description = description; ctx.described.add(feat.id); }
       if (TYPES[f.type] && (!reuse && !twin || !feat.type)) feat.type = TYPES[f.type];

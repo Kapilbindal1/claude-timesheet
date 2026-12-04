@@ -35,6 +35,12 @@ export function cleanTitle(text) {
   return title.length > 80 ? title.slice(0, 79) + '…' : title;
 }
 
+// The title of a day's small-tasks entry: several short task names separated by commas.
+export function cleanListTitle(text) {
+  const title = clean(text).replace(/[.。]+$/, '').split(' ').filter(Boolean).slice(0, 18).join(' ');
+  return title.length > 120 ? title.slice(0, 119) + '…' : title;
+}
+
 export function cleanDescription(text) {
   const sentences = clean(text).match(/[^.!?]+[.!?]*/g) || [];
   const desc = sentences.slice(0, 2).join('').trim();

@@ -31,7 +31,7 @@ Requires Node.js 18 or later on your PATH. Works on macOS, Linux and Windows.
    Talk that touches no files goes with the work around it in the same session. General chat that belongs to no project is written to no timesheet.
 3. **Time.** Time counts from each prompt until Claude finishes. Gaps longer than 10 minutes are not counted, and neither is a wait longer than that on a permission prompt. Change the 10 minutes with `/timesheet:doctor idle 15`.
 4. **Writing the timesheet.** When a session ends, and when the next one starts, a background run groups the finished work into entries and writes them to each project's sheet. It runs at most once an hour. `/timesheet:standup`, `/timesheet:export` and `/timesheet:stop` bring everything up to date first.
-   - **Entries**: short sessions on the same thing become one entry. Work under 30 minutes joins the related entry of that project and day; unrelated small work gets its own entry.
+   - **Entries**: short sessions on the same thing become one entry. Work under 30 minutes joins the related entry of that project and day. Small work related to nothing goes into one small-tasks entry per project and day, which lists the tasks separated by commas, so a day of quick jobs is one row, not ten.
    - **More work on an entry the same day** adds to its hours, and its description is rewritten to cover both parts.
    - **Type**: Feature, Bug fix, Enhancement or Other.
    - **Ticket ids** found in your prompts or branch name go at the start of the title: "[SHOP-482] Fix checkout tax rounding".
